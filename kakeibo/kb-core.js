@@ -180,47 +180,148 @@
      workbook は SheetJS の形（SheetNames と Sheets）。sheetToRows は
      「シート → 行の配列の配列」に変える関数（ブラウザでは XLSX.utils.sheet_to_json(.., {header:1})）。
      戻り値 rows の1件は、DB に入れる前の明細（カテゴリはまだ付けない）。 */
+  /* 表（行の配列の配列）1つ分を明細にする。シートでも CSV でも同じ。
+     where はメッセージ用の名前（「シート 2611」「ファイル xxx.csv」）、tag は raw に残す出どころ。 */
+  function readGrid(grid, where, tag, seen, warnings) {
+    const head = findHeader(grid);
+    const stat = { rows: 0, skipped: 0, duplicates: 0, noId: 0 };
+    const rows = [];
+    if (!head) { warnings.push(`${where}：見出し行が見つからないので読み飛ばしました`); return { stat, rows, ok: false }; }
+    const ix = head.idx;
+    const occurrences = new Map();
+    for (let r = head.row + 1; r < grid.length; r++) {
+      const line = grid[r] || [];
+      const cell = k => (ix[k] >= 0 ? line[ix[k]] : '');
+      const date = parseDate(cell('date'));
+      const amount = parseAmount(cell('amount'));
+      if (!date && amount == null && !norm(cell('content'))) continue; // 空行
+      if (!date || amount == null) { stat.skipped++; warnings.push(`${where} の ${r + 1} 行目：日付か金額が読めないので読み飛ばしました`); continue; }
+      const raw = {
+        計算対象: norm(cell('target')), 日付: norm(cell('date')), 内容: norm(cell('content')),
+        金額: amount, 保有金融機関: norm(cell('account')), 大項目: norm(cell('major')),
+        中項目: norm(cell('minor')), メモ: norm(cell('memo')), 振替: norm(cell('transfer')),
+        ID: norm(cell('id')), ...tag,
+      };
+      let mfId = raw.ID;
+      if (!mfId) {
+        const base = [date, raw.内容, amount, raw.保有金融機関].join('|');
+        const n = (occurrences.get(base) || 0) + 1;
+        occurrences.set(base, n);
+        mfId = `local:${tag.シート || 'csv'}:${hashKey(base)}:${n}`;
+        stat.noId++;
+      }
+      if (seen.has(mfId)) { stat.duplicates++; warnings.push(`${where}：ID ${mfId} は${seen.get(mfId)}にもあるので2つ目を読み飛ばしました`); continue; }
+      seen.set(mfId, where);
+      rows.push({ mf_id: mfId, raw, date, content: raw.内容, amount, account: raw.保有金融機関, memo: raw.メモ });
+      stat.rows++;
+    }
+    return { stat, rows, ok: true };
+  }
+
   function parseMonthlySheets(workbook, sheetToRows) {
     const sheets = workbook.SheetNames.filter(n => /^\d{4}$/.test(norm(n))).sort();
     const rows = [], perSheet = [], seen = new Map(), warnings = [];
     for (const name of sheets) {
-      const grid = sheetToRows(workbook.Sheets[name]);
-      const head = findHeader(grid);
-      const stat = { sheet: name, rows: 0, skipped: 0, duplicates: 0, noId: 0 };
-      perSheet.push(stat);
-      if (!head) { warnings.push(`シート ${name}：見出し行が見つからないので読み飛ばしました`); continue; }
-      const ix = head.idx;
-      const occurrences = new Map();
-      for (let r = head.row + 1; r < grid.length; r++) {
-        const line = grid[r] || [];
-        const cell = k => (ix[k] >= 0 ? line[ix[k]] : '');
-        const date = parseDate(cell('date'));
-        const amount = parseAmount(cell('amount'));
-        if (!date && amount == null && !norm(cell('content'))) continue; // 空行
-        if (!date || amount == null) { stat.skipped++; warnings.push(`シート ${name} の ${r + 1} 行目：日付か金額が読めないので読み飛ばしました`); continue; }
-        const raw = {
-          計算対象: norm(cell('target')), 日付: norm(cell('date')), 内容: norm(cell('content')),
-          金額: amount, 保有金融機関: norm(cell('account')), 大項目: norm(cell('major')),
-          中項目: norm(cell('minor')), メモ: norm(cell('memo')), 振替: norm(cell('transfer')),
-          ID: norm(cell('id')), シート: name,
-        };
-        let mfId = raw.ID;
-        if (!mfId) {
-          const base = [date, raw.内容, amount, raw.保有金融機関].join('|');
-          const n = (occurrences.get(base) || 0) + 1;
-          occurrences.set(base, n);
-          mfId = `local:${name}:${hashKey(base)}:${n}`;
-          stat.noId++;
-        }
-        if (seen.has(mfId)) { stat.duplicates++; warnings.push(`シート ${name}：ID ${mfId} はシート ${seen.get(mfId)} にもあるので2つ目を読み飛ばしました`); continue; }
-        seen.set(mfId, name);
-        rows.push({
-          mf_id: mfId, raw, date, content: raw.内容, amount, account: raw.保有金融機関, memo: raw.メモ,
-        });
-        stat.rows++;
-      }
+      const res = readGrid(sheetToRows(workbook.Sheets[name]), `シート ${name}`, { シート: name }, seen, warnings);
+      perSheet.push({ sheet: name, ...res.stat });
+      rows.push(...res.rows);
     }
     return { sheets, rows, perSheet, warnings };
+  }
+
+  /* ── MF の CSV ──
+     MF の CSV は Shift_JIS。UTF-8 で保存し直したものも読めるようにする。 */
+  function decodeCsvBytes(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(u8).replace(/^﻿/, '');
+    } catch (e) {
+      return new TextDecoder('shift_jis').decode(u8);
+    }
+  }
+  /* 引用符つき CSV を行の配列の配列にする（項目の中の改行・カンマ・"" に対応） */
+  function parseCsv(text) {
+    const rows = [];
+    let row = [], field = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) {
+        if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else q = false; }
+        else field += c;
+      } else if (c === '"') q = true;
+      else if (c === ',') { row.push(field); field = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(field); rows.push(row); row = []; field = '';
+      } else field += c;
+    }
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    return rows;
+  }
+  /* files: [{ name, text }] */
+  function parseMfCsvFiles(files) {
+    const rows = [], perFile = [], seen = new Map(), warnings = [];
+    for (const f of files) {
+      const res = readGrid(parseCsv(f.text), `ファイル ${f.name}`, { ファイル: f.name }, seen, warnings);
+      perFile.push({ file: f.name, ...res.stat });
+      rows.push(...res.rows);
+    }
+    return { rows, perFile, warnings };
+  }
+
+  /* ── CSV の取り込み計画 ──
+     既にある明細とは ID（mf_id）で突き合わせる。
+     ・新しい行：ルールでカテゴリを付けて足す。スプレッドシートから取り込んだ月に新しく出てきた行は、
+       シートで手で消した行（口座間の移動など）かもしれないので要確認にする（集計対象外になった行は除く）。
+     ・スプレッドシートから取り込んだ行：シートで手直しした値を守るため、変えない（違いは数えて見せる）。
+     ・前に CSV から取り込んだ行：内容が変わっていれば新しい値にする。手で直した項目は変えない。
+     ・CSV の期間内にあるのに CSV にない行：要確認にする（MF 側で消えた・まとめられたなど）。 */
+  const SAME_KEYS = ['計算対象', '日付', '内容', '金額', '保有金融機関', '大項目', '中項目', 'メモ', '振替'];
+  const REVIEW_NEW_IN_SHEET_MONTH = 'スプレッドシートの月別シートになかった行（シートで手で消した行かもしれません）';
+  const REVIEW_MISSING_IN_CSV = 'MF の CSV にない行（MF 側で消えた・まとめられた可能性）';
+  function planCsvImport(csvRows, existingTxs, rules, catIndex) {
+    const plan = { from: null, to: null, inserts: [], updates: [], unchanged: 0, keptSheet: [], keptEdited: 0, missing: [] };
+    if (!csvRows.length) return plan;
+    const dates = csvRows.map(r => r.date).sort();
+    plan.from = dates[0]; plan.to = dates[dates.length - 1];
+    const byId = new Map(existingTxs.map(t => [t.mf_id, t]));
+    const sheetMonths = new Set(existingTxs.filter(t => t.source === 'sheet_import').map(t => yymmOf(t.date)));
+    const csvIds = new Set(csvRows.map(r => r.mf_id));
+    for (const r of csvRows) {
+      const t = byId.get(r.mf_id);
+      if (!t) {
+        const c = classify(r, rules, catIndex);
+        const row = { ...r, category_id: c.category_id, status: c.status, exclude_reason: c.exclude_reason, needs_review: c.needs_review, review_reason: c.review_reason, rule: c.rule };
+        if (sheetMonths.has(yymmOf(r.date)) && row.status === 'active' && !row.needs_review) {
+          row.needs_review = true; row.review_reason = REVIEW_NEW_IN_SHEET_MONTH;
+        }
+        plan.inserts.push(row);
+        continue;
+      }
+      const old = t.raw || {};
+      const diff = SAME_KEYS.filter(k => String(old[k] ?? '') !== String(r.raw[k] ?? ''));
+      // 日付の書き方（2026/11/01 と 2026-11-01 など）だけの違いは、同じとみなす
+      const realDiff = diff.filter(k => !(k === '日付' && t.date === r.date));
+      if (!realDiff.length) { plan.unchanged++; continue; }
+      if (t.source === 'sheet_import' || t.source === 'manual') { plan.keptSheet.push({ tx: t, row: r, diff: realDiff }); continue; }
+      const ef = t.edited_fields || [];
+      const patch = { raw: r.raw };
+      for (const [f, v] of [['date', r.date], ['content', r.content], ['amount', r.amount], ['account', r.account], ['memo', r.memo]]) {
+        if (!ef.includes(f)) patch[f] = v;
+      }
+      if (!ef.includes('category') && !ef.includes('status') && !ef.includes('review')) {
+        const c = classify({ ...t, ...patch }, rules, catIndex);
+        Object.assign(patch, { category_id: c.category_id, status: c.status, exclude_reason: c.exclude_reason, needs_review: c.needs_review, review_reason: c.review_reason });
+      } else plan.keptEdited++;
+      plan.updates.push({ tx: t, patch, diff: realDiff });
+    }
+    for (const t of existingTxs) {
+      if (t.source === 'manual' || String(t.mf_id).startsWith('local:')) continue;
+      if (t.date < plan.from || t.date > plan.to || csvIds.has(t.mf_id)) continue;
+      if (t.needs_review || (t.edited_fields || []).includes('review')) continue;
+      plan.missing.push(t);
+    }
+    return plan;
   }
 
   /* ── 「毎月収支まとめ」を読む ──
@@ -550,6 +651,7 @@
     DEFAULT_CATEGORIES, DEFAULT_RULES, EXCLUDE_REASONS,
     parseAmount, parseDate, parseMonthlySheets, parseSummarySheet,
     classify, buildCatIndex, catKey, monthlyTotals, compareWithSummary, summaryStyleTotals, planFill, isFill, yymmOf,
+    decodeCsvBytes, parseCsv, parseMfCsvFiles, planCsvImport, REVIEW_MISSING_IN_CSV,
     VIZ_GROUPS, vizGroupOf, monthRange, dashboardData,
   };
 });

@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="kb-core.js?v=4"></script>
+<script src="kb-core.js?v=5"></script>
 <script src="kb-charts.js?v=1"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -254,6 +254,19 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 
     <section class="view" id="view-import">
       <div class="card">
+        <h2>MF の CSV を取り込む（毎月）</h2>
+        <p class="muted">
+          マネーフォワードの「入出金」からダウンロードした CSV を選んでください（何か月分かまとめて選んでも大丈夫です）。<br>
+          同じ明細（ID が同じもの）は二重には入りません。手で直したカテゴリや、スプレッドシートで手直しした金額はそのまま残します。<br>
+          読み込んだ時点ではまだ保存しません。下に出る結果を確認してから「取り込む」を押してください。
+        </p>
+        <div class="drop" style="margin-top:12px">
+          <div>CSV ファイルを選択</div>
+          <input type="file" id="csv-file" accept=".csv,text/csv" multiple onchange="onCsvChosen(this.files)">
+        </div>
+        <div id="csv-preview"></div>
+      </div>
+      <div class="card">
         <h2>過去分の取り込み（スプレッドシートを書き出した Excel）</h2>
         <p class="muted">
           スプレッドシートで「ファイル → ダウンロード → Microsoft Excel (.xlsx)」で保存したファイルを選んでください。<br>
@@ -265,10 +278,6 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
           <input type="file" id="xlsx-file" accept=".xlsx,.xls" onchange="onXlsxChosen(this.files[0])">
         </div>
         <div id="xlsx-preview"></div>
-      </div>
-      <div class="card">
-        <h2>MF の CSV 取り込み</h2>
-        <p class="muted">毎月の CSV 取り込みは次の段階で追加します。</p>
       </div>
       <div class="card">
         <h2>カテゴリの読み替えをやり直す</h2>
@@ -816,6 +825,124 @@ async function bulkStatus(status) {
 /* ── 過去分（Excel）の取り込み ── */
 const sheetToRows = s => XLSX.utils.sheet_to_json(s, { header: 1, raw: true, defval: '' });
 
+/* ── MF の CSV 取り込み（毎月） ──
+   ファイルを選ぶと、既にある明細と ID で突き合わせた結果を見せる。「取り込む」を押すまで保存しない。 */
+let pendingCsv = null;
+async function onCsvChosen(fileList) {
+  const box = document.getElementById('csv-preview');
+  pendingCsv = null;
+  const files = [...(fileList || [])];
+  if (!files.length) { box.innerHTML = ''; return; }
+  box.innerHTML = '<p class="muted" style="margin-top:12px">読み込み中…</p>';
+  try {
+    const texts = [];
+    for (const f of files) texts.push({ name: f.name, text: KB.decodeCsvBytes(await f.arrayBuffer()) });
+    const parsed = KB.parseMfCsvFiles(texts);
+    if (!parsed.rows.length) throw new Error('明細が1件も読めませんでした。MF からダウンロードした CSV か確かめてください。' + (parsed.warnings[0] ? '（' + parsed.warnings[0] + '）' : ''));
+    const plan = KB.planCsvImport(parsed.rows, txs, rules, catIndex);
+    pendingCsv = { files: files.map(f => f.name), parsed, plan };
+    renderCsvPreview();
+  } catch (e) {
+    box.innerHTML = `<p class="bad" style="margin-top:12px">読み込めませんでした: ${esc(e.message || e)}</p>`;
+  }
+}
+function csvTxTable(rows, extra) {
+  return `<div class="scroll"><table>
+    <thead><tr><th>日付</th><th>内容</th><th class="num">金額</th><th>口座</th><th>${extra.head}</th></tr></thead>
+    <tbody>${rows.map(r => `<tr><td style="font-family:var(--mono);white-space:nowrap">${esc(r.date)}</td><td class="content">${esc(r.content)}</td><td class="num">${yen(r.amount)}</td>
+      <td>${esc(shortAccount(r.account))}</td><td>${extra.cell(r)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+const DIFF_LABEL = { 計算対象: '計算対象', 日付: '日付', 内容: '内容', 金額: '金額', 保有金融機関: '口座', 大項目: '大項目', 中項目: '中項目', メモ: 'メモ', 振替: '振替' };
+function renderCsvPreview() {
+  const { parsed, plan, files } = pendingCsv;
+  const ins = plan.inserts;
+  const insActive = ins.filter(r => r.status === 'active');
+  const insReview = ins.filter(r => r.needs_review);
+  const insExcluded = ins.filter(r => r.status === 'excluded');
+  const catCell = r => r.status === 'excluded'
+    ? `<span class="tag">対象外：${esc(KB.EXCLUDE_REASONS[r.exclude_reason] || r.exclude_reason || '')}</span>`
+    : `${r.category_id ? esc(catLabel(catById.get(r.category_id))) : '<span class="bad">未設定</span>'}${r.needs_review ? ` <span class="tag amber" title="${esc(r.review_reason || '')}">要確認</span>` : ''}`;
+  const sorted = ins.slice().sort((a, b) => (b.needs_review - a.needs_review) || (a.status === 'excluded') - (b.status === 'excluded') || (a.date < b.date ? -1 : 1));
+  const sumOut = insActive.filter(r => r.amount < 0).reduce((s, r) => s - r.amount, 0);
+  const sumIn = insActive.filter(r => r.amount > 0).reduce((s, r) => s + r.amount, 0);
+  const nothing = !ins.length && !plan.updates.length && !plan.missing.length;
+  document.getElementById('csv-preview').innerHTML = `
+    <h3>読み込み結果（まだ保存していません）</h3>
+    <div class="summary-line">
+      <span>ファイル <b>${files.length}</b> 個</span>
+      <span>期間 <b>${esc(plan.from)}〜${esc(plan.to)}</b></span>
+      <span>CSV の明細 <b>${fmt(parsed.rows.length)}</b> 件</span>
+    </div>
+    <table style="max-width:720px;margin-top:6px"><tbody>
+      <tr><td>新しく足す明細</td><td class="num"><b>${fmt(ins.length)}</b> 件</td>
+        <td class="muted">うち集計対象 ${fmt(insActive.length)} 件（出金 ${yen(sumOut)}・入金 ${yen(sumIn)}）、対象外 ${fmt(insExcluded.length)} 件、要確認 <span class="${insReview.length ? 'warn' : ''}">${fmt(insReview.length)}</span> 件</td></tr>
+      <tr><td>内容が変わったので更新する明細</td><td class="num"><b>${fmt(plan.updates.length)}</b> 件</td>
+        <td class="muted">${plan.keptEdited ? `うち ${fmt(plan.keptEdited)} 件は手で直したカテゴリなどをそのまま残します` : ''}</td></tr>
+      <tr><td>取り込み済みで変わらない明細</td><td class="num">${fmt(plan.unchanged)} 件</td><td class="muted">何もしません</td></tr>
+      <tr><td>スプレッドシートで手直し済みの明細</td><td class="num">${fmt(plan.keptSheet.length)} 件</td><td class="muted">CSV と違いますが、シートの値を残します</td></tr>
+      <tr><td>CSV にない明細</td><td class="num"><span class="${plan.missing.length ? 'warn' : ''}">${fmt(plan.missing.length)}</span> 件</td><td class="muted">消さずに要確認にします</td></tr>
+    </tbody></table>
+    ${parsed.warnings.length ? `<details><summary class="warn">注意 ${parsed.warnings.length} 件</summary><ul class="warnings">${parsed.warnings.slice(0, 200).map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}
+    ${ins.length ? `<h3>新しく足す明細</h3>${csvTxTable(sorted, { head: 'カテゴリ・状態', cell: catCell })}` : ''}
+    ${plan.updates.length ? `<h3>更新する明細</h3>${csvTxTable(plan.updates.map(u => ({ ...u.tx, ...u.patch, _d: u.diff })), { head: '変わった項目', cell: r => esc(r._d.map(k => DIFF_LABEL[k] || k).join('・')) })}` : ''}
+    ${plan.keptSheet.length ? `<h3>スプレッドシートの値を残す明細</h3>${csvTxTable(plan.keptSheet.map(k => ({ ...k.tx, _k: k })), { head: 'CSV との違い', cell: r => esc(r._k.diff.map(k => `${DIFF_LABEL[k] || k}：CSV では ${k === '金額' ? yen(r._k.row.amount) : (r._k.row.raw[k] || '（空）')}`).join('、')) })}` : ''}
+    ${plan.missing.length ? `<h3>CSV にない明細（要確認にします）</h3>${csvTxTable(plan.missing, { head: 'カテゴリ', cell: r => esc(catLabel(catById.get(r.category_id))) })}` : ''}
+    <div class="progress" id="csv-progress" style="display:none"><div></div></div>
+    <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
+      <button class="primary" id="csv-go" onclick="commitCsv()" ${nothing ? 'disabled' : ''}>${nothing ? '取り込むものはありません' : 'この内容で取り込む'}</button>
+      <span class="muted" id="csv-status"></span>
+    </div>`;
+}
+async function commitCsv() {
+  if (!pendingCsv) return;
+  const btn = document.getElementById('csv-go'); btn.disabled = true;
+  const status = document.getElementById('csv-status');
+  const bar = document.getElementById('csv-progress'); bar.style.display = 'block';
+  const { plan, files } = pendingCsv;
+  try {
+    const review = plan.inserts.filter(r => r.needs_review).length + plan.updates.filter(u => u.patch.needs_review).length + plan.missing.length;
+    const stats = { from: plan.from, to: plan.to, inserted: plan.inserts.length, updated: plan.updates.length, unchanged: plan.unchanged,
+      kept_sheet: plan.keptSheet.length, missing: plan.missing.length,
+      written: plan.inserts.length + plan.updates.length, review, skipped_edited: plan.keptSheet.length + plan.keptEdited };
+    const { data: imp, error: e1 } = await sb.from('kb_imports').insert({ user_id: uid, kind: 'mf_csv', filename: files.join(', '), stats }).select().single();
+    if (e1) throw e1;
+    const ins = plan.inserts.map(r => ({
+      user_id: uid, mf_id: r.mf_id, source: 'mf_csv', import_id: imp.id, raw: r.raw,
+      date: r.date, content: r.content, amount: r.amount, account: r.account, memo: r.memo,
+      category_id: r.category_id, status: r.status, exclude_reason: r.exclude_reason,
+      needs_review: r.needs_review, review_reason: r.review_reason,
+    }));
+    const steps = Math.max(1, Math.ceil(ins.length / 500) + plan.updates.length + (plan.missing.length ? 1 : 0));
+    let done = 0;
+    const tick = msg => { done++; status.textContent = msg; bar.firstElementChild.style.width = `${Math.round(done / steps * 100)}%`; };
+    for (const part of chunk(ins, 500)) {
+      const { error } = await sb.from('kb_transactions').insert(part);
+      if (error) throw error;
+      tick(`新しい明細を保存中…`);
+    }
+    for (const u of plan.updates) {
+      const { error } = await sb.from('kb_transactions').update({ ...u.patch, import_id: imp.id }).eq('id', u.tx.id);
+      if (error) throw error;
+      tick(`更新中…`);
+    }
+    for (const ids of chunk(plan.missing.map(t => t.id), 200)) {
+      const { error } = await sb.from('kb_transactions').update({ needs_review: true, review_reason: KB.REVIEW_MISSING_IN_CSV }).in('id', ids);
+      if (error) throw error;
+    }
+    if (plan.missing.length) tick('');
+    status.textContent = '';
+    pendingCsv = null;
+    document.getElementById('csv-file').value = '';
+    document.getElementById('csv-preview').innerHTML =
+      `<p class="ok" style="margin-top:12px">取り込みました：新しい明細 ${fmt(stats.inserted)} 件、更新 ${fmt(stats.updated)} 件。${review ? `要確認が ${fmt(review)} 件あります。「要確認」タブで確かめてください。` : ''}</p>`;
+    toast(`CSV を取り込みました（新しい明細 ${fmt(stats.inserted)} 件）`);
+    await loadAll();
+  } catch (e) {
+    status.innerHTML = `<span class="bad">失敗しました: ${esc(e.message || e)}</span>`;
+    btn.disabled = false;
+  }
+}
+
 async function onXlsxChosen(file) {
   const box = document.getElementById('xlsx-preview');
   pendingXlsx = null;
@@ -936,7 +1063,7 @@ async function commitXlsx() {
 function renderImportHistory() {
   document.getElementById('import-history').innerHTML = imports.length ? `<table>
     <thead><tr><th>日時</th><th>種類</th><th>ファイル</th><th class="num">保存</th><th class="num">要確認</th><th class="num">上書きせず</th></tr></thead>
-    <tbody>${imports.map(i => `<tr><td>${esc(new Date(i.created_at).toLocaleString('ja-JP'))}</td><td>${i.kind === 'sheet_xlsx' ? '過去分 Excel' : 'MF CSV'}</td>
+    <tbody>${imports.map(i => `<tr><td>${esc(new Date(i.created_at).toLocaleString('ja-JP'))}</td><td>${i.kind === 'sheet_xlsx' ? '過去分 Excel' : 'MF CSV' + (i.stats.from ? `（${esc(i.stats.from.slice(0, 7))}${i.stats.to && i.stats.to.slice(0, 7) !== i.stats.from.slice(0, 7) ? '〜' + esc(i.stats.to.slice(0, 7)) : ''}）` : '')}</td>
       <td>${esc(i.filename || '')}</td><td class="num">${fmt(i.stats.written)}</td><td class="num">${fmt(i.stats.review)}</td><td class="num">${fmt(i.stats.skipped_edited)}</td></tr>`).join('')}</tbody></table>` : 'まだ取り込みはありません。';
 }
 
