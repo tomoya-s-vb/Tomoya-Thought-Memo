@@ -269,6 +269,67 @@
     return { rows, perFile, warnings };
   }
 
+  /* ── メモの提案 ──
+     これまでの明細から「同じ内容（お店など）のとき、どんなメモを書いていたか」を覚えておき、
+     メモが空の明細に提案する。内容の数字（カード番号・店舗番号など）は無視して比べる。
+     1. 同じ内容の過去の明細：同じ金額のものを優先し、次に回数、次に新しさ。
+        いちばん多いメモが過半なら「高」、そうでなければ「中」。
+     2. 同じ内容がなければ、直近1年の「同じ元の中項目・同じ口座」→「同じ元の中項目」で多いメモ（「低」）。
+     候補（candidates）は、ボタンで選べるように最大5つまで並べる（カテゴリからの補いは3つまで）。 */
+  function contentKey(content) {
+    return norm(content).replace(/[0-9０-９]+/g, '').replace(/\s+/g, ' ').trim();
+  }
+  function buildMemoIndex(transactions) {
+    const byContent = new Map(), byMinorAcc = new Map(), byMinor = new Map();
+    const add = (map, key, t) => { if (!map.has(key)) map.set(key, []); map.get(key).push(t); };
+    for (const t of transactions) {
+      if (t.source === 'manual' || t.memo_checked === false) continue;
+      const memo = norm(t.memo);
+      if (!memo) continue;
+      const e = { memo, amount: t.amount, date: t.date };
+      add(byContent, contentKey(t.content), e);
+      const mi = norm((t.raw || {}).中項目);
+      add(byMinorAcc, mi + '|' + norm(t.account), e);
+      add(byMinor, mi, e);
+    }
+    return { byContent, byMinorAcc, byMinor };
+  }
+  function rankMemos(entries, amount, since) {
+    const m = new Map();
+    for (const e of entries) {
+      if (since && e.date < since) continue;
+      const o = m.get(e.memo) || { memo: e.memo, n: 0, same: 0, last: '' };
+      o.n++; if (amount != null && e.amount === amount) o.same++; if (e.date > o.last) o.last = e.date;
+      m.set(e.memo, o);
+    }
+    return [...m.values()].sort((a, b) => b.same - a.same || b.n - a.n || (a.last < b.last ? 1 : -1));
+  }
+  function suggestMemo(index, tx) {
+    const out = { memo: '', level: null, candidates: [] };
+    const push = list => { for (const o of list) if (out.candidates.length < 5 && !out.candidates.includes(o.memo)) out.candidates.push(o.memo); };
+    const hist = index.byContent.get(contentKey(tx.content)) || [];
+    if (hist.length) {
+      const ranked = rankMemos(hist, tx.amount);
+      out.memo = ranked[0].memo;
+      const share = ranked[0].n / hist.length;
+      out.level = (share > 0.5 && (ranked[0].same > 0 || hist.length >= 2)) ? 'high' : 'mid';
+      push(ranked);
+    }
+    const d = new Date((tx.date || '2000-01-01') + 'T00:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() - 1);
+    const since = d.toISOString().slice(0, 10);
+    // 同じ内容の候補が少ないときだけ、カテゴリ・口座の傾向から足す（関係の薄い候補で埋めない）
+    const mi = norm((tx.raw || {}).中項目);
+    for (const list of [index.byMinorAcc.get(mi + '|' + norm(tx.account)), index.byMinor.get(mi)]) {
+      if (out.candidates.length >= 3) break;
+      if (!list) continue;
+      const ranked = rankMemos(list, null, since);
+      if (!ranked.length) continue;
+      if (!out.memo) { out.memo = ranked[0].memo; out.level = 'low'; }
+      for (const o of ranked.slice(0, 3)) if (out.candidates.length < 3 && !out.candidates.includes(o.memo)) out.candidates.push(o.memo);
+    }
+    return out;
+  }
+
   /* ── CSV の取り込み計画 ──
      既にある明細とは ID（mf_id）で突き合わせる。
      ・新しい行：ルールでカテゴリを付けて足す。スプレッドシートから取り込んだ月に新しく出てきた行は、
@@ -292,6 +353,8 @@
       if (!t) {
         const c = classify(r, rules, catIndex);
         const row = { ...r, category_id: c.category_id, status: c.status, exclude_reason: c.exclude_reason, needs_review: c.needs_review, review_reason: c.review_reason, rule: c.rule };
+        // メモが空の集計対象の行は「メモ確認」に回す（提案は画面で出す）
+        row.memo_checked = !(row.status === 'active' && !norm(r.memo));
         if (sheetMonths.has(yymmOf(r.date)) && row.status === 'active' && !row.needs_review) {
           row.needs_review = true; row.review_reason = REVIEW_NEW_IN_SHEET_MONTH;
         }
@@ -309,6 +372,7 @@
       for (const [f, v] of [['date', r.date], ['content', r.content], ['amount', r.amount], ['account', r.account], ['memo', r.memo]]) {
         if (!ef.includes(f)) patch[f] = v;
       }
+      if (patch.memo) patch.memo_checked = true; // MF 側でメモが書かれた
       if (!ef.includes('category') && !ef.includes('status') && !ef.includes('review')) {
         const c = classify({ ...t, ...patch }, rules, catIndex);
         Object.assign(patch, { category_id: c.category_id, status: c.status, exclude_reason: c.exclude_reason, needs_review: c.needs_review, review_reason: c.review_reason });
@@ -652,6 +716,7 @@
     parseAmount, parseDate, parseMonthlySheets, parseSummarySheet,
     classify, buildCatIndex, catKey, monthlyTotals, compareWithSummary, summaryStyleTotals, planFill, isFill, yymmOf,
     decodeCsvBytes, parseCsv, parseMfCsvFiles, planCsvImport, REVIEW_MISSING_IN_CSV,
+    contentKey, buildMemoIndex, suggestMemo,
     VIZ_GROUPS, vizGroupOf, monthRange, dashboardData,
   };
 });

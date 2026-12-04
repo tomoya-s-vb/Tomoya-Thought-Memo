@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="kb-core.js?v=5"></script>
+<script src="kb-core.js?v=7"></script>
 <script src="kb-charts.js?v=1"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -123,6 +123,21 @@ ul.warnings { margin: 6px 0 0 18px; font-size: 12px; color: var(--amber); line-h
 #toast.show { opacity: 1; }
 #loading { padding: 40px; text-align: center; color: var(--text3); }
 
+/* メモ確認 */
+.memo-table td { vertical-align: middle; }
+.memo-line { display: flex; align-items: center; gap: 8px; }
+.memo-in { width: 180px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 13px; }
+.memo-in:focus { outline: 2px solid var(--s1); outline-offset: -1px; background: var(--surface); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.chip { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 1px 9px; font-size: 12px; color: var(--text2); }
+.chip:hover { background: var(--soft); color: var(--text); }
+.memo-save.edit { background: var(--text); color: var(--bg); border-color: var(--text); }
+.memo-table tr.done td { color: var(--text3); }
+.memo-table tr.done .chips { display: none; }
+.memo-table tr.saving { opacity: .6; }
+.tag.green { background: var(--greenbg); color: var(--green); }
+.memo-op { white-space: nowrap; }
+
 /* ダッシュボード */
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 16px; }
 .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; }
@@ -181,6 +196,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
       <button data-view="dash" onclick="showView('dash')">ダッシュボード</button>
       <button data-view="list" onclick="showView('list')">明細</button>
       <button data-view="review" onclick="showView('review')">要確認<span class="badge" id="review-badge" hidden></span></button>
+      <button data-view="memo" onclick="showView('memo')">メモ確認<span class="badge" id="memo-badge" hidden></span></button>
       <button data-view="import" onclick="showView('import')">取り込み</button>
       <button data-view="check" onclick="showView('check')">照合</button>
       <button data-view="master" onclick="showView('master')">カテゴリ・ルール</button>
@@ -249,6 +265,27 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
           <tbody id="tx-body"></tbody>
         </table>
         <div class="more" id="tx-more"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-memo">
+      <div class="card">
+        <h2>メモの確認</h2>
+        <p class="muted">
+          MF の CSV から取り込んだ、メモが空の明細です。これまでのメモの付け方から提案を入れてあります。<br>
+          提案でよければ <b>Enter</b>（または「承認」）、違えば書き換えて <b>Enter</b>。下の候補ボタンを押すと、そのメモでその場で保存します。保存すると次の行へ進みます。
+        </p>
+        <div class="summary-line" id="memo-summary" style="margin-top:10px"></div>
+        <div id="memo-bulk" style="display:none;gap:8px;flex-wrap:wrap">
+          <button class="ghost" id="memo-approve-high" onclick="approveMemoSuggestions(true)"></button>
+          <button class="ghost" id="memo-approve-all" onclick="approveMemoSuggestions(false)"></button>
+        </div>
+      </div>
+      <div class="card" style="padding:4px 8px">
+        <table class="memo-table">
+          <thead><tr><th>日付</th><th>内容</th><th class="num">金額</th><th>口座</th><th>カテゴリ</th><th>メモ（提案）</th><th></th></tr></thead>
+          <tbody id="memo-body"></tbody>
+        </table>
       </div>
     </section>
 
@@ -434,7 +471,7 @@ async function loadAll() {
   const [cats, rs, ts, st, im] = await Promise.all([
     fetchAllRows('kb_categories', '*', [['sort_order', true]]),
     fetchAllRows('kb_rules', '*', [['priority', true]]),
-    fetchAllRows('kb_transactions', 'id,mf_id,source,raw,date,content,amount,account,memo,category_id,status,exclude_reason,edited_fields,needs_review,review_reason,settlement_id', [['date', false], ['id', true]]),
+    fetchAllRows('kb_transactions', 'id,mf_id,source,raw,date,content,amount,account,memo,memo_checked,category_id,status,exclude_reason,edited_fields,needs_review,review_reason,settlement_id', [['date', false], ['id', true]]),
     sb.from('kb_settings').select('*').maybeSingle(),
     fetchAllRows('kb_imports', '*', [['created_at', false]]),
   ]);
@@ -442,6 +479,7 @@ async function loadAll() {
   settings = st.data || { data: {} };
   catById = new Map(categories.map(c => [c.id, c]));
   catIndex = KB.buildCatIndex(categories);
+  memoIndex = null;
   refreshFilterOptions();
   renderAll();
 }
@@ -465,7 +503,9 @@ function renderAll() {
   const nReview = txs.filter(t => t.needs_review).length;
   const badge = document.getElementById('review-badge');
   badge.hidden = !nReview; badge.textContent = nReview;
+  updateMemoBadge();
   if (view === 'dash') renderDash();
+  if (view === 'memo') renderMemo();
   if (view === 'list' || view === 'review') renderList();
   if (view === 'import') renderImportHistory();
   if (view === 'check') renderCheck();
@@ -753,7 +793,7 @@ function renderList() {
       <td class="num ${t.amount > 0 ? 'pos' : 'neg'}">${yen(t.amount)}</td>
       <td title="${esc(t.account)}">${esc(shortAccount(t.account))}</td>
       <td>${c ? esc(catLabel(c)) : (t.status === 'excluded' ? '<span class="muted">—</span>' : '<span class="tag red">未設定</span>')}${changed || (!c && t.status !== 'excluded') ? `<div class="orig">元：${esc(orig)}</div>` : ''}</td>
-      <td>${esc(t.memo)}</td>
+      <td>${t.memo_checked === false ? `<span class="orig">提案：${esc(memoSuggestion(t).memo || 'なし')}</span>` : esc(t.memo)}</td>
       <td>${state.join(' ')}${t.needs_review && t.review_reason ? `<div class="orig">${esc(t.review_reason)}</div>` : ''}</td>
     </tr>`;
   });
@@ -824,6 +864,135 @@ async function bulkStatus(status) {
 
 /* ── 過去分（Excel）の取り込み ── */
 const sheetToRows = s => XLSX.utils.sheet_to_json(s, { header: 1, raw: true, defval: '' });
+
+/* ── メモ確認 ──
+   CSV から取り込んだメモ空欄の明細に、これまでの傾向からメモを提案する。
+   入力欄には提案が入っている。そのまま Enter（または「承認」）で承認、書き換えて Enter で修正。
+   候補のボタンを押すと、そのメモで保存する。保存すると次の行へ移る。 */
+let memoIndex = null;
+const LEVEL_TAG = { high: ['確度 高', 'tag green'], mid: ['確度 中', 'tag'], low: ['確度 低', 'tag'] };
+function memoSuggestion(t) {
+  if (!memoIndex) memoIndex = KB.buildMemoIndex(txs);
+  return KB.suggestMemo(memoIndex, t);
+}
+function uncheckedMemoTxs() {
+  return txs.filter(t => t.memo_checked === false).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id < b.id ? -1 : 1));
+}
+function updateMemoBadge() {
+  const n = txs.filter(t => t.memo_checked === false).length;
+  const b = document.getElementById('memo-badge');
+  b.hidden = !n; b.textContent = n;
+}
+function renderMemo() {
+  const list = uncheckedMemoTxs();
+  const sugg = new Map(list.map(t => [t.id, memoSuggestion(t)]));
+  const nHigh = list.filter(t => sugg.get(t.id).level === 'high').length;
+  const nAny = list.filter(t => sugg.get(t.id).memo).length;
+  document.getElementById('memo-summary').innerHTML = list.length
+    ? `<span>未確認 <b>${fmt(list.length)}</b> 件</span><span>提案あり <b>${fmt(nAny)}</b> 件（うち確度 高 <b>${fmt(nHigh)}</b> 件）</span>`
+    : '';
+  document.getElementById('memo-bulk').style.display = list.length ? 'flex' : 'none';
+  document.getElementById('memo-approve-high').textContent = `確度 高 の提案をすべて承認（${fmt(nHigh)} 件）`;
+  document.getElementById('memo-approve-high').disabled = !nHigh;
+  document.getElementById('memo-approve-all').textContent = `提案をすべて承認（${fmt(nAny)} 件）`;
+  document.getElementById('memo-approve-all').disabled = !nAny;
+  const body = document.getElementById('memo-body');
+  if (!list.length) {
+    body.innerHTML = `<tr><td colspan="7" class="muted" style="padding:24px;text-align:center">確認待ちのメモはありません。MF の CSV を取り込むと、メモが空の明細がここに並びます。</td></tr>`;
+    return;
+  }
+  body.innerHTML = list.map(t => {
+    const s = sugg.get(t.id);
+    const tag = s.level ? `<span class="${LEVEL_TAG[s.level][1]}">${LEVEL_TAG[s.level][0]}</span>` : '<span class="tag">提案なし</span>';
+    const chips = s.candidates.filter(c => c !== s.memo).map(c => `<button class="chip" data-memo="${esc(c)}">${esc(c)}</button>`).join('');
+    return `<tr data-id="${t.id}">
+      <td class="num" style="text-align:left">${esc(t.date)}</td>
+      <td class="content">${esc(t.content)}</td>
+      <td class="num">${yen(t.amount)}</td>
+      <td>${esc(shortAccount(t.account))}</td>
+      <td>${t.category_id ? esc(catLabel(catById.get(t.category_id))) : '<span class="bad">未設定</span>'}</td>
+      <td class="memo-cell">
+        <div class="memo-line"><input class="memo-in" value="${esc(s.memo)}" data-sugg="${esc(s.memo)}" placeholder="メモを入力">${tag}</div>
+        ${chips ? `<div class="chips">${chips}</div>` : ''}
+      </td>
+      <td class="memo-op"><button class="ghost memo-save">${s.memo ? '承認' : 'メモなしで確認'}</button></td>
+    </tr>`;
+  }).join('');
+  body.querySelectorAll('tr[data-id]').forEach(tr => {
+    const input = tr.querySelector('.memo-in'), btn = tr.querySelector('.memo-save');
+    const label = () => {
+      const v = input.value.trim(), sg = input.dataset.sugg;
+      btn.textContent = v === sg ? (v ? '承認' : 'メモなしで確認') : (v ? '修正して保存' : 'メモなしで確認');
+      btn.classList.toggle('edit', v !== sg);
+    };
+    input.addEventListener('input', label);
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveMemoRow(tr, input.value); } });
+    btn.addEventListener('click', () => saveMemoRow(tr, input.value));
+    tr.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => { input.value = c.dataset.memo; saveMemoRow(tr, c.dataset.memo); }));
+  });
+  const first = body.querySelector('.memo-in');
+  if (first) first.focus();
+}
+async function saveMemoRow(tr, value) {
+  if (tr.classList.contains('done') || tr.classList.contains('saving')) return;
+  const t = txs.find(x => x.id === tr.dataset.id);
+  const memo = value.trim();
+  const approved = memo === tr.querySelector('.memo-in').dataset.sugg;
+  tr.classList.add('saving');
+  try {
+    await saveMemos([{ t, memo }]);
+  } catch (e) { tr.classList.remove('saving'); return; }
+  tr.classList.remove('saving'); tr.classList.add('done');
+  tr.querySelector('.memo-in').disabled = true;
+  tr.querySelectorAll('.chip').forEach(c => { c.disabled = true; });
+  tr.querySelector('.memo-op').innerHTML = `<span class="ok">✓ ${memo ? (approved ? '承認' : '修正') : 'メモなし'}</span>`;
+  const next = [...document.querySelectorAll('#memo-body tr[data-id]:not(.done) .memo-in')].find(i => tr.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING)
+    || document.querySelector('#memo-body tr[data-id]:not(.done) .memo-in');
+  if (next) { next.focus(); next.select(); }
+  updateMemoBadge();
+}
+/* items: [{ t, memo }]。メモを入れて確認済みにする。メモで決まるルール（「メモが立替」など）があるので、
+   手で直していない明細はカテゴリも付け直す。 */
+async function saveMemos(items) {
+  const groups = new Map();
+  for (const { t, memo } of items) {
+    const ef = [...new Set([...(t.edited_fields || []), 'memo'])].sort();
+    const patch = { memo, memo_checked: true, edited_fields: ef };
+    const locked = ef.includes('category') || ef.includes('status') || ef.includes('review');
+    if (!locked) {
+      const c = KB.classify({ ...t, memo }, rules, catIndex);
+      Object.assign(patch, { category_id: c.category_id, status: c.status, exclude_reason: c.exclude_reason });
+      if (c.needs_review && !t.needs_review) Object.assign(patch, { needs_review: true, review_reason: c.review_reason });
+    }
+    const key = JSON.stringify(patch);
+    if (!groups.has(key)) groups.set(key, { patch, ts: [] });
+    groups.get(key).ts.push(t);
+  }
+  for (const { patch, ts } of groups.values()) {
+    for (const part of chunk(ts, 200)) {
+      const { error } = await sb.from('kb_transactions').update(patch).in('id', part.map(t => t.id));
+      if (error) { toast('保存に失敗しました: ' + error.message); throw error; }
+      for (const t of part) Object.assign(t, patch);
+    }
+  }
+  memoIndex = null; // 新しいメモも次の提案に使う
+}
+async function approveMemoSuggestions(onlyHigh) {
+  const items = [];
+  for (const t of uncheckedMemoTxs()) {
+    const tr = document.querySelector(`#memo-body tr[data-id="${t.id}"]`);
+    const input = tr && tr.querySelector('.memo-in');
+    const s = memoSuggestion(t);
+    if (!s.memo || (onlyHigh && s.level !== 'high')) continue;
+    if (input && input.value.trim() !== s.memo) continue; // 書きかけの行は触らない
+    items.push({ t, memo: s.memo });
+  }
+  if (!items.length) return;
+  await saveMemos(items);
+  toast(`${fmt(items.length)} 件の提案を承認しました`);
+  updateMemoBadge();
+  renderMemo();
+}
 
 /* ── MF の CSV 取り込み（毎月） ──
    ファイルを選ぶと、既にある明細と ID で突き合わせた結果を見せる。「取り込む」を押すまで保存しない。 */
@@ -910,7 +1079,7 @@ async function commitCsv() {
       user_id: uid, mf_id: r.mf_id, source: 'mf_csv', import_id: imp.id, raw: r.raw,
       date: r.date, content: r.content, amount: r.amount, account: r.account, memo: r.memo,
       category_id: r.category_id, status: r.status, exclude_reason: r.exclude_reason,
-      needs_review: r.needs_review, review_reason: r.review_reason,
+      needs_review: r.needs_review, review_reason: r.review_reason, memo_checked: r.memo_checked !== false,
     }));
     const steps = Math.max(1, Math.ceil(ins.length / 500) + plan.updates.length + (plan.missing.length ? 1 : 0));
     let done = 0;
