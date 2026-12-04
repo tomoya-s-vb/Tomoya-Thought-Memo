@@ -488,9 +488,68 @@
     return plan;
   }
 
+  /* ── グラフ用の集計 ──
+     支出は「可視化グループ」（最大8つ、色の順番は固定）にまとめる。立替払いは精算で戻ってくるお金なので、
+     既定では支出に含めない（含めると8つ目のグループになる）。
+     収入は「その他立替分」（立替の戻り）を除く。 */
+  const VIZ_GROUPS = ['食費', '交際費', '教養・教育', '交通費', '住まい・通信', 'その他固定費', 'その他', '立替払い'];
+  function vizGroupOf(c) {
+    if (!c) return 'その他';
+    if (c.minor === '立替払い') return '立替払い';
+    switch (c.summary_group) {
+      case '食費': return '食費';
+      case '趣味・娯楽': return '交際費';
+      case '教養・教育': return '教養・教育';
+      case '交通費': return '交通費';
+      case '住宅': case '水道・光熱費': case '通信費': return '住まい・通信';
+      case '税・社会保障': case 'その他固定費': return 'その他固定費';
+      default: return 'その他';
+    }
+  }
+  function monthRange(from, to) {
+    const out = [];
+    let y = Number(from.slice(0, 2)), m = Number(from.slice(2));
+    const ty = Number(to.slice(0, 2)), tm = Number(to.slice(2));
+    while (y < ty || (y === ty && m <= tm)) {
+      out.push(String(y).padStart(2, '0') + String(m).padStart(2, '0'));
+      if (++m > 12) { m = 1; y++; }
+    }
+    return out;
+  }
+  function dashboardData(transactions, categoriesById, { from, to, includeTatekae = false }) {
+    const months = monthRange(from, to);
+    const ix = new Map(months.map((m, i) => [m, i]));
+    const zeros = () => months.map(() => 0);
+    const income = zeros(), expense = zeros(), tatekaeBack = zeros();
+    const groups = new Map(VIZ_GROUPS.map(g => [g, zeros()]));
+    const byCat = new Map(); // "大項目／中項目" → 月ごとの支出
+    for (const t of transactions) {
+      if (t.status !== 'active') continue;
+      const i = ix.get(yymmOf(t.date));
+      if (i == null) continue;
+      const c = t.category_id ? categoriesById.get(t.category_id) : null;
+      if (c && c.kind === 'income') {
+        if (c.minor === 'その他立替分') tatekaeBack[i] += t.amount; else income[i] += t.amount;
+        continue;
+      }
+      if (!c && t.amount > 0) continue; // カテゴリのない入金は数えない
+      const g = vizGroupOf(c);
+      if (g === '立替払い' && !includeTatekae) continue;
+      const v = -t.amount;
+      expense[i] += v;
+      groups.get(g)[i] += v;
+      const key = c ? catKey(c.major, c.minor) : '未設定';
+      if (!byCat.has(key)) byCat.set(key, zeros());
+      byCat.get(key)[i] += v;
+    }
+    const groupList = VIZ_GROUPS.filter(g => g !== '立替払い' || includeTatekae).map(g => ({ name: g, values: groups.get(g) }));
+    return { months, income, expense, net: income.map((v, i) => v - expense[i]), tatekaeBack, groups: groupList, byCat };
+  }
+
   return {
     DEFAULT_CATEGORIES, DEFAULT_RULES, EXCLUDE_REASONS,
     parseAmount, parseDate, parseMonthlySheets, parseSummarySheet,
     classify, buildCatIndex, catKey, monthlyTotals, compareWithSummary, summaryStyleTotals, planFill, isFill, yymmOf,
+    VIZ_GROUPS, vizGroupOf, monthRange, dashboardData,
   };
 });

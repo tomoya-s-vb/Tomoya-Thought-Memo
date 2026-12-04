@@ -1,0 +1,297 @@
+/* kb-charts.js — 家計簿アプリのグラフ部品（ライブラリを使わず SVG で描く）。
+   方針（dataviz の決まりごと）：
+   - 線は2px、棒は太さ24px以下で先端だけ4px丸め、積み上げの区切りは背景色の2pxのすき間
+   - 目盛り線は細く控えめに。y軸は1本だけ
+   - 色は系列（もの）に固定で付ける。文字は文字色で書き、系列の色では書かない
+   - 2系列以上なら凡例を必ず出す。ホバーでツールチップ（値が先、名前が後）
+   - ラベルなど外から来た文字列は textContent で入れる（innerHTML に混ぜない） */
+(function (root) {
+  'use strict';
+  const NS = 'http://www.w3.org/2000/svg';
+
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function text(parent, x, y, str, attrs) {
+    const t = el('text', { x, y, fill: css('--text2'), 'font-size': 11, ...attrs }, parent);
+    t.textContent = str;
+    return t;
+  }
+
+  /* 金額の書き方：軸は「万」単位にまとめ、ツールチップや値ラベルは円で全部書く */
+  function yen(n) { return (n < 0 ? '-' : '') + '¥' + Math.abs(Math.round(n)).toLocaleString('ja-JP'); }
+  function axisYen(v, step) {
+    if (Math.abs(step) >= 10000) {
+      const man = v / 10000;
+      return (Number.isInteger(man) ? man : man.toFixed(1)) + '万';
+    }
+    return Math.round(v).toLocaleString('ja-JP');
+  }
+  function niceScale(min, max, count = 4) {
+    if (max === min) max = min + 1;
+    const raw = (max - min) / count;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const norm = raw / mag;
+    const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
+    const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step;
+    const ticks = [];
+    for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Math.round(v));
+    return { lo, hi, step, ticks };
+  }
+  function monthTick(m, i, all) {
+    // m = 'YYMM'。1月（と先頭）は年も書く
+    const mo = Number(m.slice(2));
+    return (mo === 1 || i === 0) ? `${m.slice(0, 2)}年${mo}月` : `${mo}月`;
+  }
+  function tickEvery(n, width) { const fit = Math.max(1, Math.floor(width / 46)); return Math.max(1, Math.ceil(n / fit)); }
+
+  /* ── ツールチップ（画面に1つだけ） ── */
+  let tip = null;
+  function tooltip() {
+    if (tip) return tip;
+    tip = document.createElement('div');
+    tip.className = 'kb-tip';
+    document.body.appendChild(tip);
+    return tip;
+  }
+  /* rows: [{ value, label, color, line(true=線のキー) , strong }] */
+  function showTip(evt, title, rows) {
+    const t = tooltip();
+    t.replaceChildren();
+    if (title) { const h = document.createElement('div'); h.className = 'kb-tip-title'; h.textContent = title; t.appendChild(h); }
+    for (const r of rows) {
+      const row = document.createElement('div'); row.className = 'kb-tip-row';
+      const key = document.createElement('span'); key.className = r.line ? 'kb-key-line' : 'kb-key-box';
+      if (r.color) key.style.background = r.color; else key.style.visibility = 'hidden';
+      const v = document.createElement('b'); v.textContent = r.value;
+      const l = document.createElement('span'); l.className = 'kb-tip-label'; l.textContent = r.label;
+      row.append(key, v, l); t.appendChild(row);
+    }
+    t.style.display = 'block';
+    const pad = 14, w = t.offsetWidth, h = t.offsetHeight;
+    let x = evt.clientX + pad, y = evt.clientY + pad;
+    if (x + w > innerWidth - 8) x = evt.clientX - w - pad;
+    if (y + h > innerHeight - 8) y = evt.clientY - h - pad;
+    t.style.left = x + 'px'; t.style.top = y + 'px';
+  }
+  function hideTip() { if (tip) tip.style.display = 'none'; }
+
+  /* 凡例：棒なら四角、線なら短い線 */
+  function legend(container, items, kind) {
+    const box = document.createElement('div'); box.className = 'kb-legend';
+    for (const it of items) {
+      const s = document.createElement('span'); s.className = 'kb-legend-item';
+      const k = document.createElement('i'); k.className = kind === 'line' ? 'kb-key-line' : 'kb-key-box'; k.style.background = it.color;
+      const l = document.createElement('span'); l.textContent = it.name;
+      s.append(k, l); box.appendChild(s);
+    }
+    container.appendChild(box);
+  }
+
+  function frame(container, height, margin) {
+    container.replaceChildren();
+    const width = Math.max(320, container.clientWidth || 600);
+    const svg = el('svg', { width, height, viewBox: `0 0 ${width} ${height}`, role: 'img' }, container);
+    const plot = { x: margin.l, y: margin.t, w: width - margin.l - margin.r, h: height - margin.t - margin.b };
+    return { svg, width, height, plot };
+  }
+  function yAxis(svg, plot, scale) {
+    const g = el('g', {}, svg);
+    for (const v of scale.ticks) {
+      const y = plot.y + plot.h - (v - scale.lo) / (scale.hi - scale.lo) * plot.h;
+      el('line', { x1: plot.x, x2: plot.x + plot.w, y1: y, y2: y, stroke: v === 0 ? css('--axis') : css('--grid'), 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, g);
+      text(g, plot.x - 6, y + 4, axisYen(v, scale.step), { 'text-anchor': 'end', class: 'kb-num' });
+    }
+    return v => plot.y + plot.h - (v - scale.lo) / (scale.hi - scale.lo) * plot.h;
+  }
+  function xAxis(svg, plot, months, xOf) {
+    const every = tickEvery(months.length, plot.w);
+    months.forEach((m, i) => {
+      if (i % every !== 0 && i !== months.length - 1) return;
+      text(svg, xOf(i), plot.y + plot.h + 16, monthTick(m, i, months), { 'text-anchor': 'middle' });
+    });
+  }
+  /* 上の角だけ丸めた棒（下は基準線で四角） */
+  function barPath(x, y, w, h, r, roundTop) {
+    if (h <= 0) return '';
+    r = Math.min(r, w / 2, h);
+    if (!roundTop || r <= 0) return `M${x},${y}h${w}v${h}h${-w}z`;
+    return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}z`;
+  }
+
+  /* ── 折れ線（月ごと、複数系列） ──
+     opts: { months, series:[{name, values, color}], extraRows(i) → ツールチップに足す行, focus(index) } */
+  function lineChart(container, opts) {
+    const { months, series } = opts;
+    container.replaceChildren();
+    const chartBox = document.createElement('div'); container.appendChild(chartBox);
+    const { svg, plot } = frame(chartBox, opts.height || 240, { l: 52, r: 64, t: 12, b: 26 });
+    const all = series.flatMap(s => s.values);
+    const scale = niceScale(Math.min(0, ...all), Math.max(...all, 1));
+    const yOf = yAxis(svg, plot, scale);
+    const step = months.length > 1 ? plot.w / (months.length - 1) : 0;
+    const xOf = i => plot.x + (months.length > 1 ? i * step : plot.w / 2);
+    xAxis(svg, plot, months, xOf);
+    if (opts.focus != null && opts.focus >= 0) {
+      el('line', { x1: xOf(opts.focus), x2: xOf(opts.focus), y1: plot.y, y2: plot.y + plot.h, stroke: css('--axis'), 'stroke-width': 1 }, svg);
+    }
+    for (const s of series) {
+      const d = s.values.map((v, i) => `${i ? 'L' : 'M'}${xOf(i)},${yOf(v)}`).join('');
+      el('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+    }
+    // 終点の点と名前（近すぎて重なるときは名前を出さず、凡例とツールチップに任せる）
+    const ends = series.map(s => ({ s, y: yOf(s.values[s.values.length - 1]) }));
+    const tooClose = ends.some((a, i) => ends.some((b, j) => i < j && Math.abs(a.y - b.y) < 14));
+    for (const { s, y } of ends) {
+      el('circle', { cx: xOf(months.length - 1), cy: y, r: 4, fill: s.color, stroke: css('--surface'), 'stroke-width': 2 }, svg);
+      if (!tooClose) text(svg, xOf(months.length - 1) + 8, y + 4, s.name, { fill: css('--text') });
+    }
+    // 十字線とツールチップ（月にスナップ）
+    const cross = el('line', { y1: plot.y, y2: plot.y + plot.h, stroke: css('--text3'), 'stroke-width': 1, visibility: 'hidden' }, svg);
+    const dots = series.map(s => el('circle', { r: 4, fill: s.color, stroke: css('--surface'), 'stroke-width': 2, visibility: 'hidden' }, svg));
+    const hit = el('rect', { x: plot.x - step / 2, y: plot.y, width: plot.w + step, height: plot.h, fill: 'transparent' }, svg);
+    const at = evt => {
+      const r = svg.getBoundingClientRect();
+      const i = Math.max(0, Math.min(months.length - 1, Math.round((evt.clientX - r.left - plot.x) / (step || 1))));
+      return i;
+    };
+    hit.addEventListener('pointermove', evt => {
+      const i = at(evt);
+      cross.setAttribute('x1', xOf(i)); cross.setAttribute('x2', xOf(i)); cross.setAttribute('visibility', 'visible');
+      series.forEach((s, k) => { dots[k].setAttribute('cx', xOf(i)); dots[k].setAttribute('cy', yOf(s.values[i])); dots[k].setAttribute('visibility', 'visible'); });
+      const rows = series.map(s => ({ value: yen(s.values[i]), label: s.name, color: s.color, line: true }));
+      showTip(evt, monthTick(months[i], 0, months), rows.concat(opts.extraRows ? opts.extraRows(i) : []));
+    });
+    hit.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); hideTip(); });
+    if (opts.onClick) hit.addEventListener('click', evt => opts.onClick(at(evt)));
+    hit.style.cursor = opts.onClick ? 'pointer' : 'default';
+    if (series.length > 1) legend(container, series, 'line');
+  }
+
+  /* ── 積み上げ縦棒（月ごとの内訳） ──
+     opts: { months, groups:[{name, color, values}], focus, onClick(i) } */
+  function stackedColumns(container, opts) {
+    const { months, groups } = opts;
+    container.replaceChildren();
+    const chartBox = document.createElement('div'); container.appendChild(chartBox);
+    const { svg, plot } = frame(chartBox, opts.height || 280, { l: 52, r: 12, t: 12, b: 26 });
+    const totals = months.map((_, i) => groups.reduce((s, g) => s + Math.max(0, g.values[i]), 0));
+    const scale = niceScale(0, Math.max(...totals, 1));
+    const yOf = yAxis(svg, plot, scale);
+    const band = plot.w / months.length;
+    const bw = Math.min(24, band * 0.62);
+    const xOf = i => plot.x + band * i + band / 2;
+    xAxis(svg, plot, months, xOf);
+    if (opts.focus != null && opts.focus >= 0) {
+      const bg = el('rect', { x: plot.x + band * opts.focus, y: plot.y, width: band, height: plot.h, fill: css('--soft') });
+      svg.insertBefore(bg, svg.firstChild);
+    }
+    const GAP = 2;
+    months.forEach((m, i) => {
+      let acc = 0;
+      const segs = groups.map(g => ({ g, v: Math.max(0, g.values[i]) })).filter(x => x.v > 0);
+      segs.forEach((x, k) => {
+        const y0 = yOf(acc), y1 = yOf(acc + x.v);
+        acc += x.v;
+        const top = k === segs.length - 1;
+        const h = Math.max(0, (y0 - y1) - (k > 0 ? GAP : 0));
+        const p = el('path', { d: barPath(xOf(i) - bw / 2, y1, bw, h, 4, top), fill: x.g.color, class: 'kb-mark' }, svg);
+        p.addEventListener('pointermove', evt => showTip(evt, monthTick(m, 0, months), [
+          { value: yen(x.v), label: x.g.name, color: x.g.color },
+          { value: yen(totals[i]), label: 'この月の支出合計' },
+        ]));
+        p.addEventListener('pointerleave', hideTip);
+        if (opts.onClick) { p.style.cursor = 'pointer'; p.addEventListener('click', () => opts.onClick(i)); }
+      });
+      // 棒のない部分もクリックできるように（月の帯全体）
+      if (opts.onClick) {
+        const hitR = el('rect', { x: plot.x + band * i, y: plot.y, width: band, height: plot.h, fill: 'transparent' }, svg);
+        svg.insertBefore(hitR, svg.children[1] || null);
+        hitR.style.cursor = 'pointer';
+        hitR.addEventListener('click', () => opts.onClick(i));
+        hitR.addEventListener('pointermove', evt => showTip(evt, monthTick(m, 0, months), [{ value: yen(totals[i]), label: 'この月の支出合計' }]));
+        hitR.addEventListener('pointerleave', hideTip);
+      }
+    });
+    legend(container, groups, 'box');
+  }
+
+  /* ── 横棒（多い順） ──
+     opts: { items:[{label, value, avg}], color, selected, onClick(label) } */
+  function hBars(container, opts) {
+    const items = opts.items;
+    container.replaceChildren();
+    const rowH = 26, labelW = Math.min(150, Math.max(90, ...items.map(it => it.label.length * 12 + 10)));
+    const { svg, plot } = frame(container, Math.max(60, items.length * rowH + 16), { l: labelW, r: 84, t: 6, b: 10 });
+    const max = Math.max(1, ...items.map(it => Math.max(it.value, it.avg || 0)));
+    const xOf = v => plot.x + Math.max(0, v) / max * plot.w;
+    el('line', { x1: plot.x, x2: plot.x, y1: plot.y, y2: plot.y + items.length * rowH, stroke: css('--axis'), 'stroke-width': 1 }, svg);
+    items.forEach((it, i) => {
+      const cy = plot.y + i * rowH + rowH / 2;
+      const hitR = el('rect', { x: 0, y: cy - rowH / 2, width: plot.x + plot.w + 84, height: rowH, fill: 'transparent' }, svg);
+      const sel = opts.selected === it.label;
+      text(svg, plot.x - 8, cy + 4, it.label, { 'text-anchor': 'end', fill: css('--text'), 'font-weight': sel ? 700 : 400 });
+      const w = xOf(it.value) - plot.x;
+      if (w > 0) {
+        el('path', { d: `M${plot.x},${cy - 8}h${Math.max(0, w - 4)}q4,0 4,4v8q0,4 -4,4h${-Math.max(0, w - 4)}z`, fill: it.color || opts.color, opacity: opts.selected && !sel ? 0.45 : 1 }, svg);
+      }
+      if (it.avg != null && it.avg > 0) {
+        el('line', { x1: xOf(it.avg), x2: xOf(it.avg), y1: cy - 11, y2: cy + 11, stroke: css('--text'), 'stroke-width': 2 }, svg);
+      }
+      text(svg, xOf(Math.max(it.value, it.avg || 0)) + 8, cy + 4, yen(it.value), { fill: css('--text'), class: 'kb-num' });
+      hitR.addEventListener('pointermove', evt => showTip(evt, it.label, [
+        { value: yen(it.value), label: opts.valueLabel || 'この月', color: it.color || opts.color },
+        ...(it.avg != null ? [{ value: yen(it.avg), label: '期間の月平均', color: css('--text'), line: true }] : []),
+      ]));
+      hitR.addEventListener('pointerleave', hideTip);
+      if (opts.onClick) { hitR.style.cursor = 'pointer'; hitR.addEventListener('click', () => opts.onClick(it.label)); }
+    });
+  }
+
+  /* ── 1系列の縦棒（あるカテゴリの推移）。注目月だけ色を付け、ほかは控えめの灰色 ──
+     opts: { months, values, color, focus, avg, onClick(i) } */
+  function columns(container, opts) {
+    const { months, values } = opts;
+    container.replaceChildren();
+    const { svg, plot } = frame(container, opts.height || 200, { l: 52, r: 76, t: 12, b: 26 });
+    const scale = niceScale(Math.min(0, ...values), Math.max(...values, 1));
+    const yOf = yAxis(svg, plot, scale);
+    const band = plot.w / months.length;
+    const bw = Math.min(24, band * 0.62);
+    const xOf = i => plot.x + band * i + band / 2;
+    xAxis(svg, plot, months, xOf);
+    values.forEach((v, i) => {
+      const y = yOf(Math.max(0, v)), y0 = yOf(0);
+      const color = i === opts.focus ? opts.color : css('--deemph');
+      el('path', { d: barPath(xOf(i) - bw / 2, Math.min(y, y0), bw, Math.abs(y0 - y), 4, v >= 0), fill: color }, svg);
+      const hitR = el('rect', { x: plot.x + band * i, y: plot.y, width: band, height: plot.h, fill: 'transparent' }, svg);
+      hitR.addEventListener('pointermove', evt => showTip(evt, monthTick(months[i], 0, months), [{ value: yen(v), label: opts.name || '', color }]));
+      hitR.addEventListener('pointerleave', hideTip);
+      if (opts.onClick) { hitR.style.cursor = 'pointer'; hitR.addEventListener('click', () => opts.onClick(i)); }
+    });
+    if (opts.avg != null) {
+      const y = yOf(opts.avg);
+      el('line', { x1: plot.x, x2: plot.x + plot.w, y1: y, y2: y, stroke: css('--text'), 'stroke-width': 1 }, svg);
+      text(svg, plot.x + plot.w + 6, y + 4, `平均 ${yen(opts.avg)}`, { fill: css('--text') });
+    }
+  }
+
+  /* ── 小さな推移（KPI の下） ── */
+  function sparkline(container, values, focus) {
+    container.replaceChildren();
+    const w = Math.max(120, container.clientWidth || 160), h = 28;
+    const svg = el('svg', { width: w, height: h, viewBox: `0 0 ${w} ${h}`, 'aria-hidden': 'true' }, container);
+    if (values.length < 2) return;
+    const lo = Math.min(...values), hi = Math.max(...values);
+    const yOf = v => h - 4 - (hi === lo ? 0.5 : (v - lo) / (hi - lo)) * (h - 8);
+    const xOf = i => 4 + i * (w - 8) / (values.length - 1);
+    el('path', { d: values.map((v, i) => `${i ? 'L' : 'M'}${xOf(i)},${yOf(v)}`).join(''), fill: 'none', stroke: css('--deemph'), 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
+    if (focus != null && focus >= 0) el('circle', { cx: xOf(focus), cy: yOf(values[focus]), r: 4, fill: css('--s1'), stroke: css('--surface'), 'stroke-width': 2 }, svg);
+  }
+
+  root.KBCharts = { lineChart, stackedColumns, hBars, columns, sparkline, hideTip, yen, monthTick };
+})(window);
