@@ -123,6 +123,25 @@ ul.warnings { margin: 6px 0 0 18px; font-size: 12px; color: var(--amber); line-h
 #toast.show { opacity: 1; }
 #loading { padding: 40px; text-align: center; color: var(--text3); }
 
+/* 明細の編集パネル */
+tr.clickable { cursor: pointer; }
+#editor-back { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.18); z-index: 30; }
+#editor-back.show { display: block; }
+#editor { position: fixed; top: 0; right: 0; bottom: 0; width: 400px; max-width: 100vw; background: var(--surface); border-left: 1px solid var(--border); z-index: 31; padding: 18px 20px; overflow-y: auto; transform: translateX(100%); transition: transform .18s ease; box-shadow: -8px 0 24px rgba(0,0,0,.08); }
+#editor.show { transform: none; }
+.ed-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.ed-form { display: flex; flex-direction: column; gap: 12px; }
+.ed-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text2); }
+.ed-form label.check { flex-direction: row; align-items: center; }
+.ed-form input:not([type=checkbox]), .ed-form select { padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 14px; color: var(--text); }
+.ed-form input:focus, .ed-form select:focus { outline: 2px solid var(--s1); outline-offset: -1px; background: var(--surface); }
+.ed-amount { display: flex; gap: 6px; align-items: center; }
+.ed-amount input { flex: 1; font-family: var(--mono); text-align: right; }
+.ed-actions { display: flex; gap: 10px; align-items: center; margin-top: 16px; }
+.ghost.bad { color: var(--red); }
+.ed-raw th { width: 70px; }
+.ed-raw td, .ed-raw th { padding: 4px 6px; font-size: 12px; }
+
 /* メモ確認 */
 .memo-table td { vertical-align: middle; }
 .memo-line { display: flex; align-items: center; gap: 8px; }
@@ -245,6 +264,9 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
           <option value="review">要確認</option>
         </select>
         <input type="search" id="f-q" placeholder="内容・メモ・口座で検索" oninput="setFilter('q', this.value)">
+        <span style="flex:1"></span>
+        <span class="muted">行をクリックすると編集できます</span>
+        <button class="ghost" onclick="openEditor(null)">＋ 明細を追加</button>
       </div>
       <div class="summary-line" id="list-summary"></div>
       <div id="bulkbar">
@@ -359,6 +381,8 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
   </main>
 </div>
 
+<div id="editor-back" onclick="closeEditor()"></div>
+<aside id="editor"></aside>
 <div id="toast"></div>
 
 <script>
@@ -785,9 +809,10 @@ function renderList() {
     if (t.status === 'excluded') state.push(`<span class="tag">${esc(KB.EXCLUDE_REASONS[t.exclude_reason] || '対象外')}</span>`);
     if (t.needs_review) state.push(`<span class="tag amber" title="${esc(t.review_reason || '')}">要確認</span>`);
     if (KB.isFill(t)) state.push(`<span class="tag amber">補完</span>`);
+    else if (t.source === 'manual') state.push(`<span class="tag">手入力</span>`);
     if ((t.edited_fields || []).length) state.push(`<span class="tag" title="手で直した項目：${esc(t.edited_fields.join(', '))}">修正済</span>`);
-    return `<tr class="${t.status === 'excluded' ? 'excluded' : ''} ${t.needs_review ? 'review' : ''}">
-      <td><input type="checkbox" data-id="${t.id}" ${selected.has(t.id) ? 'checked' : ''} onchange="toggleOne('${t.id}', this.checked)"></td>
+    return `<tr class="${t.status === 'excluded' ? 'excluded' : ''} ${t.needs_review ? 'review' : ''} clickable" data-id="${t.id}">
+      <td onclick="event.stopPropagation()"><input type="checkbox" data-id="${t.id}" ${selected.has(t.id) ? 'checked' : ''} onchange="toggleOne('${t.id}', this.checked)"></td>
       <td class="num" style="text-align:left">${esc(t.date.slice(5).replace('-', '/'))}</td>
       <td class="content">${esc(t.content)}</td>
       <td class="num ${t.amount > 0 ? 'pos' : 'neg'}">${yen(t.amount)}</td>
@@ -799,10 +824,174 @@ function renderList() {
   });
   document.getElementById('tx-body').innerHTML = rows.join('') ||
     `<tr><td colspan="8" class="muted" style="padding:24px;text-align:center">${txs.length ? '条件に合う明細はありません' : 'まだ明細がありません。「取り込み」から過去分を取り込んでください。'}</td></tr>`;
+  document.querySelectorAll('#tx-body tr[data-id]').forEach(tr => tr.addEventListener('click', () => openEditor(tr.dataset.id)));
   document.getElementById('tx-more').innerHTML = list.length > shownLimit
     ? `<button class="ghost" onclick="shownLimit += 500; renderList()">さらに表示（残り ${fmt(list.length - shownLimit)} 件）</button>` : '';
   updateBulkbar();
 }
+
+/* ── 明細の編集・追加 ──
+   一覧の行をクリックすると右に編集パネルを開く。直した項目は edited_fields に記録し、
+   CSV を取り込み直しても上書きしない。「明細を追加」は現金払いなどを手で足す（source=manual）。 */
+let editing = null; // { t: 明細（新規なら null） }
+function openEditor(id) {
+  const t = id ? txs.find(x => x.id === id) : null;
+  if (id && !t) return;
+  editing = { t };
+  const v = t || { date: defaultNewDate(), content: '', amount: -0, account: '', memo: '', category_id: '', status: 'active', needs_review: false, edited_fields: [], raw: {}, source: 'manual' };
+  const raw = v.raw || {};
+  const fromImport = t && t.source !== 'manual';
+  const accounts = [...new Set(txs.map(x => x.account).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
+  const catOpts = `<option value="">（未設定）</option>` + categories.map(c => `<option value="${c.id}" ${c.id === v.category_id ? 'selected' : ''}>${esc(catLabel(c))}</option>`).join('');
+  const ef = v.edited_fields || [];
+  const mark = f => ef.includes(f) ? ' <span class="tag">修正済</span>' : '';
+  document.getElementById('editor').innerHTML = `
+    <div class="ed-head"><h2>${t ? '明細の編集' : '明細を追加'}</h2><button class="ghost" onclick="closeEditor()">閉じる</button></div>
+    ${t && KB.isFill(t) ? '<p class="muted">「照合」で作った補完行です。照合で作り直すと、ここで直した内容は消えます。</p>' : ''}
+    <div class="ed-form">
+      <label>日付${mark('date')}<input type="date" id="ed-date" value="${esc(v.date)}"></label>
+      <label>内容${mark('content')}<input id="ed-content" value="${esc(v.content)}"></label>
+      <label>金額${mark('amount')}
+        <div class="ed-amount">
+          <select id="ed-sign"><option value="-1" ${v.amount <= 0 ? 'selected' : ''}>出金</option><option value="1" ${v.amount > 0 ? 'selected' : ''}>入金</option></select>
+          <input id="ed-amount" inputmode="numeric" value="${v.amount ? Math.abs(v.amount) : ''}" placeholder="0">
+          <span class="muted">円</span>
+        </div>
+      </label>
+      <label>口座${mark('account')}<input id="ed-account" list="ed-accounts" value="${esc(v.account)}"><datalist id="ed-accounts">${accounts.map(a => `<option value="${esc(a)}">`).join('')}</datalist></label>
+      <label>カテゴリ${mark('category')}<select id="ed-cat">${catOpts}</select></label>
+      <label>メモ${mark('memo')}<input id="ed-memo" value="${esc(v.memo)}" ${t && t.memo_checked === false ? `placeholder="提案：${esc(memoSuggestion(t).memo || '')}"` : ''}></label>
+      <label>集計${mark('status')}
+        <select id="ed-status"><option value="active" ${v.status === 'active' ? 'selected' : ''}>集計対象</option><option value="excluded" ${v.status === 'excluded' ? 'selected' : ''}>集計対象外</option></select>
+      </label>
+      ${t && t.needs_review ? `<label class="check"><input type="checkbox" id="ed-review" checked> 要確認のまま（${esc(t.review_reason || '')}）</label>` : ''}
+    </div>
+    <div class="ed-actions">
+      <button class="primary" onclick="saveEditor()">保存</button>
+      <span class="muted">Ctrl+Enter でも保存</span>
+      <span style="flex:1"></span>
+      ${t && t.source === 'manual' ? `<button class="ghost bad" onclick="deleteEditing()">この明細を削除</button>` : ''}
+    </div>
+    ${fromImport ? `
+      <h3>取り込んだときの値</h3>
+      <table class="ed-raw"><tbody>
+        <tr><th>日付</th><td>${esc(raw.日付)}</td></tr><tr><th>内容</th><td>${esc(raw.内容)}</td></tr>
+        <tr><th>金額</th><td>${raw.金額 != null ? yen(raw.金額) : ''}</td></tr><tr><th>口座</th><td>${esc(raw.保有金融機関)}</td></tr>
+        <tr><th>カテゴリ</th><td>${esc(raw.大項目)}／${esc(raw.中項目)}</td></tr><tr><th>メモ</th><td>${esc(raw.メモ)}</td></tr>
+        <tr><th>出どころ</th><td>${t.source === 'mf_csv' ? 'MF の CSV' : 'スプレッドシート'}${raw.シート ? '（シート ' + esc(raw.シート) + '）' : ''}</td></tr>
+      </tbody></table>
+      ${ef.length ? `<button class="ghost" style="margin-top:8px" onclick="revertEditing()">取り込んだときの値に戻す（カテゴリも自動に戻す）</button>` : ''}` : ''}
+  `;
+  document.getElementById('editor').classList.add('show');
+  document.getElementById('editor-back').classList.add('show');
+  const f = document.getElementById(t ? 'ed-amount' : 'ed-content'); f.focus(); if (t) f.select();
+}
+function newId() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+}
+function defaultNewDate() {
+  const today = new Date(), p = n => String(n).padStart(2, '0');
+  const iso = `${today.getFullYear()}-${p(today.getMonth() + 1)}-${p(today.getDate())}`;
+  // 一覧で月を絞っているなら、その月の中の日付にする
+  if (filters.month && filters.month !== 'all' && KB.yymmOf(iso) !== filters.month) return `20${filters.month.slice(0, 2)}-${filters.month.slice(2)}-01`;
+  return iso;
+}
+function closeEditor() {
+  editing = null;
+  document.getElementById('editor').classList.remove('show');
+  document.getElementById('editor-back').classList.remove('show');
+}
+function readEditor() {
+  const n = Number(String(document.getElementById('ed-amount').value).replace(/[,，¥円\s]/g, ''));
+  return {
+    date: document.getElementById('ed-date').value,
+    content: document.getElementById('ed-content').value.trim(),
+    amount: Number.isFinite(n) ? Math.round(Math.abs(n)) * Number(document.getElementById('ed-sign').value) : NaN,
+    account: document.getElementById('ed-account').value.trim(),
+    category_id: document.getElementById('ed-cat').value || null,
+    memo: document.getElementById('ed-memo').value.trim(),
+    status: document.getElementById('ed-status').value,
+    review: document.getElementById('ed-review') ? document.getElementById('ed-review').checked : null,
+  };
+}
+async function saveEditor() {
+  if (!editing) return;
+  const v = readEditor();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) { toast('日付を入れてください'); return; }
+  if (!Number.isFinite(v.amount) || v.amount === 0) { toast('金額を入れてください'); return; }
+  const t = editing.t;
+  try {
+    if (!t) {
+      const row = {
+        user_id: uid, mf_id: 'manual:' + newId(), source: 'manual', raw: { 手入力: true },
+        date: v.date, content: v.content, amount: v.amount, account: v.account, memo: v.memo,
+        category_id: v.category_id, status: v.status, exclude_reason: v.status === 'excluded' ? 'manual' : null,
+        needs_review: false, review_reason: null, memo_checked: true, edited_fields: [],
+      };
+      const { data, error } = await sb.from('kb_transactions').insert(row).select().single();
+      if (error) throw error;
+      txs.push(data);
+      txs.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+      toast('明細を追加しました');
+    } else {
+      const patch = {}, touched = [];
+      for (const f of ['date', 'content', 'amount', 'account', 'memo']) if (v[f] !== t[f]) { patch[f] = v[f]; touched.push(f); }
+      if (v.category_id !== (t.category_id || null)) { patch.category_id = v.category_id; touched.push('category'); }
+      if (v.status !== t.status) { patch.status = v.status; patch.exclude_reason = v.status === 'excluded' ? 'manual' : null; touched.push('status'); }
+      if (t.needs_review && v.review === false) { patch.needs_review = false; patch.review_reason = null; touched.push('review'); }
+      if (patch.memo !== undefined || (t.memo_checked === false && v.memo)) patch.memo_checked = true;
+      const ef = [...new Set([...(t.edited_fields || []), ...touched])].sort();
+      // 内容やメモを変えたら、カテゴリを手で決めていない明細はルールで付け直す（メモで決まるルールがあるため）
+      if (t.source !== 'manual' && (patch.content !== undefined || patch.memo !== undefined) && !ef.includes('category') && !ef.includes('status')) {
+        const c = KB.classify({ ...t, ...patch, raw: t.raw }, rules, catIndex);
+        if (c.category_id !== t.category_id) patch.category_id = c.category_id;
+      }
+      if (!Object.keys(patch).length) { closeEditor(); return; }
+      patch.edited_fields = ef;
+      const { error } = await sb.from('kb_transactions').update(patch).eq('id', t.id);
+      if (error) throw error;
+      Object.assign(t, patch);
+      toast('保存しました');
+    }
+    memoIndex = null;
+    closeEditor();
+    refreshFilterOptions();
+    renderAll();
+  } catch (e) {
+    toast('保存に失敗しました: ' + (e.message || e));
+  }
+}
+async function deleteEditing() {
+  const t = editing && editing.t;
+  if (!t || t.source !== 'manual') return;
+  if (!confirm(`「${t.content || '（内容なし）'} ${yen(t.amount)}」を削除します。よろしいですか？`)) return;
+  const { error } = await sb.from('kb_transactions').delete().eq('id', t.id);
+  if (error) { toast('削除に失敗しました: ' + error.message); return; }
+  txs = txs.filter(x => x.id !== t.id);
+  closeEditor(); renderAll();
+  toast('削除しました');
+}
+async function revertEditing() {
+  const t = editing && editing.t;
+  if (!t || t.source === 'manual') return;
+  const raw = t.raw || {};
+  const base = { date: KB.parseDate(raw.日付) || t.date, content: raw.内容 ?? t.content, amount: raw.金額 ?? t.amount, account: raw.保有金融機関 ?? t.account, memo: raw.メモ ?? '' };
+  const c = KB.classify({ ...t, ...base }, rules, catIndex);
+  const patch = { ...base, category_id: c.category_id, status: c.status, exclude_reason: c.exclude_reason,
+    needs_review: c.needs_review, review_reason: c.review_reason, edited_fields: [], memo_checked: !!base.memo || t.memo_checked !== false };
+  const { error } = await sb.from('kb_transactions').update(patch).eq('id', t.id);
+  if (error) { toast('保存に失敗しました: ' + error.message); return; }
+  Object.assign(t, patch);
+  memoIndex = null;
+  closeEditor(); renderAll();
+  toast('取り込んだときの値に戻しました');
+}
+document.addEventListener('keydown', e => {
+  if (!editing) return;
+  if (e.key === 'Escape') closeEditor();
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveEditor(); }
+});
 
 /* ── 選択と一括操作 ── */
 function toggleOne(id, on) { on ? selected.add(id) : selected.delete(id); updateBulkbar(); }
