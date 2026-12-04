@@ -34,13 +34,18 @@
     ['expense', '住宅', '住宅', '家賃', '住宅'],
     ['expense', '水道・光熱費', 'インフラ', '電気・水道・ガス', '水道・光熱費'],
     ['expense', '税・社会保障', '生命保険', '生命保険', '税・社会保障'],
+    ['expense', '税・社会保障', '所得税・住民税', '給与天引き以外の税金', '税・社会保障'],
     ['expense', 'その他', '奨学金返済', '奨学金返済', 'その他固定費'],
     ['expense', 'その他', '投資信託', 'NISA', 'その他固定費'],
     ['expense', 'その他', '寄付金', '寄付・クラファン・支援', 'その他固定費'],
     ['expense', 'その他', '立替払い', '経費申請等', 'その他'],
     ['expense', 'その他', 'その他', '上記以外全て', 'その他'],
-  ].map(([kind, major, minor, description, summary_group], i) =>
-    ({ kind, major, minor, description, summary_group, sort_order: (i + 1) * 10 }));
+  ].map(([kind, major, minor, description, summary_group], i, all) => {
+    // 所得税・住民税はあとから足したので、既存の並び（10刻み）を崩さないよう 145 にする
+    const added = minor === '所得税・住民税';
+    const before = all.slice(0, i).filter(x => x[2] === '所得税・住民税').length;
+    return { kind, major, minor, description, summary_group, sort_order: added ? 145 : (i + 1 - before) * 10 };
+  });
 
   /* ── 読み替えルール ──
      上から順に（priority の小さい順に）調べ、最初に当てはまったものを使う。
@@ -61,6 +66,15 @@
     { name: '寄付・クラファン（旧）', conditions: { major: ['その他'], minor: ['その他'], memo_any: ['寄付', 'クラファン'], date_before: OLD }, action: { type: 'category', major: 'その他', minor: '寄付金' } },
     { name: '出張・立替（旧）', conditions: { major: ['その他'], minor: ['その他'], memo_any: ['出張', '立替'], date_before: OLD }, action: { type: 'category', major: 'その他', minor: '立替払い' } },
     { name: '新体系のカテゴリはそのまま', conditions: {}, action: { type: 'identity' } },
+    { name: '収入：中項目が立替', priority: 81, conditions: { major: ['収入', 'その他収入'], minor_any: ['立替'] }, action: { type: 'category', major: '収入', minor: 'その他立替分' } },
+    { name: 'その他収入：メモが立替', priority: 82, conditions: { major: ['その他収入'], memo_any: ['立替'] }, action: { type: 'category', major: '収入', minor: 'その他立替分' } },
+    { name: 'その他収入はその他入金', priority: 83, conditions: { major: ['その他収入'] }, action: { type: 'category', major: '収入', minor: 'その他入金' } },
+    { name: '食費：おやつは食料品', priority: 84, conditions: { major: ['食費'], minor: ['おやつ'] }, action: { type: 'category', major: '食費', minor: '食料品' } },
+    { name: '食費：PROGRESS は交際費', priority: 85, conditions: { major: ['食費'], minor: ['PROGRESS'] }, action: { type: 'category', major: '交際費', minor: '交際費' } },
+    { name: 'その他固定費：投資', priority: 86, conditions: { major: ['その他固定費'], minor: ['投資'] }, action: { type: 'category', major: 'その他', minor: '投資信託' } },
+    { name: 'その他固定費：寄付金', priority: 87, conditions: { major: ['その他固定費'], minor: ['寄付金'] }, action: { type: 'category', major: 'その他', minor: '寄付金' } },
+    { name: '交通費：交通費（遠方）', priority: 88, conditions: { major: ['交通費'], minor: ['交通費'] }, action: { type: 'category', major: '交通費', minor: 'その他交通費' } },
+    { name: '衣服・美容と日用品はその他', priority: 89, conditions: { major: ['衣服・美容', '日用品'] }, action: { type: 'category', major: 'その他', minor: 'その他' } },
     { name: '収入：給与', conditions: { major: ['収入'], minor: ['給与'] }, action: { type: 'category', major: '収入', minor: '給与' } },
     { name: '収入：その他', conditions: { major: ['収入'] }, action: { type: 'category', major: '収入', minor: 'その他入金', review: true } },
     { name: '食費：三食', conditions: { major: ['食費'], minor: ['夜ご飯', '昼ご飯', '朝ご飯', '外食', '食費'] }, action: { type: 'category', major: '食費', minor: '食費' } },
@@ -81,7 +95,16 @@
     { name: 'その他：その他', conditions: { major: ['その他'] }, action: { type: 'category', major: 'その他', minor: 'その他' } },
     { name: '未分類は要確認', conditions: { major: ['未分類'] }, action: { type: 'review' } },
     { name: 'どれにも当てはまらない', conditions: {}, action: { type: 'review' } },
-  ].map((r, i) => ({ purpose: 'migration', enabled: true, priority: (i + 1) * 10, ...r }));
+  ];
+  /* 優先度：最初の28件は 10, 20, … 280。あとから足したルールは、既存の利用者の DB と
+     順番がずれないよう、priority を明示して間に差し込む（例：81〜89）。 */
+  {
+    let k = 0;
+    DEFAULT_RULES.forEach((r, i) => {
+      if (r.priority == null) r.priority = (++k) * 10;
+      DEFAULT_RULES[i] = { purpose: 'migration', enabled: true, ...r };
+    });
+  }
 
   const EXCLUDE_REASONS = {
     transfer: '口座間の移動',
@@ -249,6 +272,7 @@
     const major = norm(tx.raw && tx.raw.大項目), minor = norm(tx.raw && tx.raw.中項目);
     if (c.major && !c.major.includes(major)) return false;
     if (c.minor && !c.minor.includes(minor)) return false;
+    if (c.minor_any && !c.minor_any.some(w => minor.includes(w))) return false;
     if (c.date_before && !(tx.date < c.date_before)) return false;
     if (c.sign === 'income' && !(tx.amount > 0)) return false;
     if (c.sign === 'expense' && !(tx.amount < 0)) return false;

@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="kb-core.js?v=1"></script>
+<script src="kb-core.js?v=2"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /* 色と文字はメモアプリと同じ */
@@ -305,25 +305,38 @@ async function enterApp(user) {
     await loadAll();
     document.getElementById('loading').style.display = 'none';
     showView(txs.length ? 'list' : 'import');
+    if (txs.length && (defaultsAdded.rules || defaultsAdded.categories)) {
+      const n = await rerunRules(true);
+      toast(`読み替えルールが ${defaultsAdded.rules} 件、カテゴリが ${defaultsAdded.categories} 件増えたので、読み替えをやり直しました（${n} 件を更新）`);
+    }
   } catch (e) {
     document.getElementById('loading').textContent = '読み込みに失敗しました: ' + (e.message || e);
   }
 }
 
-/* ── 初回だけ：カテゴリ表と読み替えルールの初期値を入れる ── */
+/* ── カテゴリ表と読み替えルールの初期値 ──
+   初回は全部を入れる。2回目以降は、アプリの更新で増えた初期値（カテゴリは大項目／中項目、
+   ルールは名前で見分ける）だけを足す。ルールが増えたときは、読み替えを自動でやり直す。 */
+let defaultsAdded = { categories: 0, rules: 0 };
 async function ensureDefaults() {
-  const { count: nCat, error: e1 } = await sb.from('kb_categories').select('id', { count: 'exact', head: true });
+  const { data: cats, error: e1 } = await sb.from('kb_categories').select('major,minor');
   if (e1) throw e1;
-  if (!nCat) {
-    const { error } = await sb.from('kb_categories').insert(KB.DEFAULT_CATEGORIES.map(c => ({ ...c, user_id: uid })));
+  const haveCat = new Set(cats.map(c => KB.catKey(c.major, c.minor)));
+  const newCats = KB.DEFAULT_CATEGORIES.filter(c => !haveCat.has(KB.catKey(c.major, c.minor)));
+  if (newCats.length) {
+    const { error } = await sb.from('kb_categories').insert(newCats.map(c => ({ ...c, user_id: uid })));
     if (error) throw error;
   }
-  const { count: nRule, error: e2 } = await sb.from('kb_rules').select('id', { count: 'exact', head: true });
+  const { data: rs, error: e2 } = await sb.from('kb_rules').select('name');
   if (e2) throw e2;
-  if (!nRule) {
-    const { error } = await sb.from('kb_rules').insert(KB.DEFAULT_RULES.map(r => ({ ...r, user_id: uid })));
+  const haveRule = new Set(rs.map(r => r.name));
+  const newRules = KB.DEFAULT_RULES.filter(r => !haveRule.has(r.name));
+  if (newRules.length) {
+    const { error } = await sb.from('kb_rules').insert(newRules.map(r => ({ ...r, user_id: uid })));
     if (error) throw error;
   }
+  // 初回（何もなかったとき）は「追加」とは数えない
+  defaultsAdded = { categories: cats.length ? newCats.length : 0, rules: rs.length ? newRules.length : 0 };
 }
 
 /* ── 読み込み ── */
@@ -633,8 +646,8 @@ function renderImportHistory() {
 
 /* ── 読み替えのやり直し ──
    手で直した項目（category / status / review）がある明細は対象外。 */
-async function rerunRules() {
-  const out = document.getElementById('rerun-result');
+async function rerunRules(quiet = false) {
+  const out = quiet ? { set textContent(v) {}, set innerHTML(v) {} } : document.getElementById('rerun-result');
   const groups = new Map();
   let considered = 0;
   for (const t of txs) {
@@ -661,8 +674,11 @@ async function rerunRules() {
     }
     out.textContent = `${fmt(considered)} 件を調べ、${fmt(changed)} 件を更新しました。`;
     await loadAll();
+    return changed;
   } catch (e) {
     out.innerHTML = `<span class="bad">失敗しました: ${esc(e.message || e)}</span>`;
+    if (quiet) toast('読み替えのやり直しに失敗しました: ' + (e.message || e));
+    return 0;
   }
 }
 
@@ -684,9 +700,32 @@ function renderCheck() {
         <table><thead><tr><th>項目</th><th class="num">まとめ表</th><th class="num">アプリ</th><th class="num">差（アプリ − まとめ表）</th></tr></thead>
         <tbody>${r.items.map(i => `<tr><td>${esc(i.label)}</td><td class="num">${fmt(i.sheet)}</td><td class="num">${fmt(i.app)}</td>
           <td class="num ${i.diff ? 'bad' : 'muted'}">${i.diff ? (i.diff > 0 ? '+' : '') + fmt(i.diff) : '0'}</td></tr>`).join('')}</tbody></table>
+        ${explainMonth(r.month)}
         <div style="margin:0 0 12px"><button class="ghost" onclick="filters.month='${r.month}'; filters.status='all'; showView('list')">この月の明細を開く</button></div>
       </details>`;
     }).join('');
+}
+
+/* 差の手がかり：その月で、元のカテゴリから読み替えた行と、集計から外した行をまとめて出す。
+   まとめ表は元の中項目で数えているので、読み替えた行や外した行がそのまま差になりやすい。 */
+function explainMonth(m) {
+  const groups = new Map();
+  for (const t of txs) {
+    if (KB.yymmOf(t.date) !== m) continue;
+    const raw = t.raw || {};
+    const from = `${raw.大項目 || ''}／${raw.中項目 || ''}`;
+    const c = catById.get(t.category_id);
+    const to = t.status === 'excluded' ? `集計対象外（${KB.EXCLUDE_REASONS[t.exclude_reason] || ''}）` : (c ? catLabel(c) : '未設定');
+    if (t.status === 'active' && c && from === catLabel(c)) continue;
+    const k = from + '→' + to;
+    const g = groups.get(k) || groups.set(k, { from, to, n: 0, sum: 0, memos: new Set() }).get(k);
+    g.n++; g.sum += t.amount; if (t.memo) g.memos.add(t.memo);
+  }
+  if (!groups.size) return '';
+  return `<div class="muted" style="margin:4px 0 4px">差の手がかり：元のカテゴリから読み替えた行・集計から外した行</div>
+    <table style="margin-bottom:10px"><thead><tr><th>元</th><th>アプリ</th><th class="num">件数</th><th class="num">金額</th><th>メモ（例）</th></tr></thead>
+    <tbody>${[...groups.values()].map(g => `<tr><td>${esc(g.from)}</td><td>${esc(g.to)}</td><td class="num">${g.n}</td><td class="num">${yen(g.sum)}</td>
+      <td class="muted">${esc([...g.memos].slice(0, 3).join('、'))}</td></tr>`).join('')}</tbody></table>`;
 }
 
 /* ── カテゴリ・ルール（いまは見るだけ） ── */
@@ -695,6 +734,7 @@ function describeRule(r) {
   const cond = [];
   if (c.major) cond.push(`大項目が ${c.major.join('・')}`);
   if (c.minor) cond.push(`中項目が ${c.minor.join('・')}`);
+  if (c.minor_any) cond.push(`中項目に ${c.minor_any.join('・')} を含む`);
   if (c.memo_any) cond.push(`メモに ${c.memo_any.join('・')} のどれか`);
   if (c.content_any) cond.push(`内容に ${c.content_any.join('・')} のどれか`);
   if (c.date_before) cond.push(`${c.date_before} より前`);
