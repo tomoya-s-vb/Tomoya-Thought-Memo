@@ -775,7 +775,7 @@
   return {
     DEFAULT_CATEGORIES, DEFAULT_RULES, EXCLUDE_REASONS,
     parseAmount, parseDate, parseMonthlySheets, parseSummarySheet,
-    classify, buildCatIndex, catKey, monthlyTotals, compareWithSummary, summaryStyleTotals, planFill, isFill, yymmOf,
+    classify, matches, buildCatIndex, catKey, monthlyTotals, compareWithSummary, summaryStyleTotals, planFill, isFill, yymmOf,
     decodeCsvBytes, parseCsv, parseMfCsvFiles, planCsvImport, REVIEW_MISSING_IN_CSV,
     contentKey, buildMemoIndex, suggestMemo,
     tatekaeKind, tatekaeLists, suggestSettlements, settlementTotals,
