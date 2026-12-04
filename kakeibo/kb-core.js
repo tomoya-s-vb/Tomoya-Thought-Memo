@@ -1,0 +1,363 @@
+/* kb-core.js — 家計簿アプリの「画面を持たない」処理だけを集めたファイル。
+   ブラウザでは window.KB として、テスト（node）では require() で使う。
+   Supabase にも DOM にも触らないので、ここだけを単体で確かめられる。
+
+   主な中身
+   - DEFAULT_CATEGORIES : 2026年の新体系（「毎月収支まとめ」の 2026～ 列が元）
+   - DEFAULT_RULES      : 旧カテゴリ → 新体系の読み替えルール
+   - parseMonthlySheets : スプレッドシートを書き出した Excel から 4桁名（YYMM）のシートを読む
+   - parseSummarySheet  : 「毎月収支まとめ」を照合用に読む
+   - classify           : ルールで1件の明細のカテゴリ／対象外／要確認を決める
+   - monthlyTotals      : 月ごとの集計（照合や可視化で使う） */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.KB = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  /* ── カテゴリ（新体系） ──
+     summary_group は「毎月収支まとめ」の大きな区分（～2025 列の名前）。
+     合計(その他不含) は summary_group が「その他」のもの（立替払い・その他）を除いた合計。 */
+  const DEFAULT_CATEGORIES = [
+    ['income', '収入', '給与', '給与', '収入'],
+    ['income', '収入', 'その他入金', '給与以外', '収入'],
+    ['income', '収入', 'その他立替分', '立替の戻り（精算で相殺）', '収入'],
+    ['expense', '食費', '食費', '定常的な三食', '食費'],
+    ['expense', '食費', '食料品', '三食以外の食品', '食費'],
+    ['expense', '交際費', '交際費', '飲み会・コミュニティ等', '趣味・娯楽'],
+    ['expense', '教養・教育', 'インプット', 'インプット以外は他へ', '教養・教育'],
+    ['expense', '交通費', '電車', '日常使用', '交通費'],
+    ['expense', '交通費', 'バス', '日常使用', '交通費'],
+    ['expense', '交通費', 'その他交通費', '遠方移動・定期代等', '交通費'],
+    ['expense', '通信費', '通信費', 'Wi-Fi等', '通信費'],
+    ['expense', '住宅', '住宅', '家賃', '住宅'],
+    ['expense', '水道・光熱費', 'インフラ', '電気・水道・ガス', '水道・光熱費'],
+    ['expense', '税・社会保障', '生命保険', '生命保険', '税・社会保障'],
+    ['expense', 'その他', '奨学金返済', '奨学金返済', 'その他固定費'],
+    ['expense', 'その他', '投資信託', 'NISA', 'その他固定費'],
+    ['expense', 'その他', '寄付金', '寄付・クラファン・支援', 'その他固定費'],
+    ['expense', 'その他', '立替払い', '経費申請等', 'その他'],
+    ['expense', 'その他', 'その他', '上記以外全て', 'その他'],
+  ].map(([kind, major, minor, description, summary_group], i) =>
+    ({ kind, major, minor, description, summary_group, sort_order: (i + 1) * 10 }));
+
+  /* ── 読み替えルール ──
+     上から順に（priority の小さい順に）調べ、最初に当てはまったものを使う。
+     conditions: major / minor（配列。省略=何でも）, memo_any / content_any（どれかを含む）,
+                 date_before（この日より前の明細だけ）, sign（'income' | 'expense'）
+     action.type: category（大項目・中項目を付ける。review:true なら要確認も付ける）
+                  exclude（集計から外す）, identity（今の大項目・中項目が新体系にあればそのまま）,
+                  review（カテゴリなしで要確認）
+     メモで判定するルールは 2025年以前（date_before 2026-01-01）だけに効かせる。
+     2026年の行はすでに新体系で手分類されているので、それを尊重する。 */
+  const OLD = '2026-01-01';
+  const DEFAULT_RULES = [
+    { name: 'PASMOチャージは集計対象外', conditions: { memo_any: ['PASMOチャージ'], date_before: OLD }, action: { type: 'exclude', reason: 'charge' } },
+    { name: '立替の戻り（旧）', conditions: { major: ['収入'], memo_any: ['立替', '出張旅費'], date_before: OLD }, action: { type: 'category', major: '収入', minor: 'その他立替分' } },
+    { name: '食料品のうち三食（旧）', conditions: { major: ['食費'], minor: ['食料品', 'カフェ'], memo_any: ['学食', '昼食', '夕食', '朝食', '弁当'], date_before: OLD }, action: { type: 'category', major: '食費', minor: '食費' } },
+    { name: 'note・COTEN はインプット（旧）', conditions: { major: ['趣味・娯楽'], memo_any: ['note', 'COTEN'], date_before: OLD }, action: { type: 'category', major: '教養・教育', minor: 'インプット' } },
+    { name: '投資信託（旧）', conditions: { major: ['その他'], minor: ['その他'], memo_any: ['投資信託', 'NISA'], date_before: OLD }, action: { type: 'category', major: 'その他', minor: '投資信託' } },
+    { name: '寄付・クラファン（旧）', conditions: { major: ['その他'], minor: ['その他'], memo_any: ['寄付', 'クラファン'], date_before: OLD }, action: { type: 'category', major: 'その他', minor: '寄付金' } },
+    { name: '出張・立替（旧）', conditions: { major: ['その他'], minor: ['その他'], memo_any: ['出張', '立替'], date_before: OLD }, action: { type: 'category', major: 'その他', minor: '立替払い' } },
+    { name: '新体系のカテゴリはそのまま', conditions: {}, action: { type: 'identity' } },
+    { name: '収入：給与', conditions: { major: ['収入'], minor: ['給与'] }, action: { type: 'category', major: '収入', minor: '給与' } },
+    { name: '収入：その他', conditions: { major: ['収入'] }, action: { type: 'category', major: '収入', minor: 'その他入金', review: true } },
+    { name: '食費：三食', conditions: { major: ['食費'], minor: ['夜ご飯', '昼ご飯', '朝ご飯', '外食', '食費'] }, action: { type: 'category', major: '食費', minor: '食費' } },
+    { name: '食費：食料品・カフェ', conditions: { major: ['食費'], minor: ['食料品', 'カフェ'] }, action: { type: 'category', major: '食費', minor: '食料品' } },
+    { name: '食費：飲み会代は交際費', conditions: { major: ['食費'], minor: ['飲み会代'] }, action: { type: 'category', major: '交際費', minor: '交際費' } },
+    { name: '食費：その他', conditions: { major: ['食費'] }, action: { type: 'category', major: '食費', minor: '食料品', review: true } },
+    { name: 'PROGRESS・劇場は交際費', conditions: { major: ['趣味・娯楽'], minor: ['PROGRESS', 'おやこ劇場'] }, action: { type: 'category', major: '交際費', minor: '交際費' } },
+    { name: '趣味・娯楽：その他', conditions: { major: ['趣味・娯楽'] }, action: { type: 'category', major: 'その他', minor: 'その他', review: true } },
+    { name: '教養・教育はインプット', conditions: { major: ['教養・教育'] }, action: { type: 'category', major: '教養・教育', minor: 'インプット' } },
+    { name: 'タクシー等はその他交通費', conditions: { major: ['交通費'], minor: ['タクシー', 'その他交通費'] }, action: { type: 'category', major: '交通費', minor: 'その他交通費' } },
+    { name: '交通費：その他', conditions: { major: ['交通費'] }, action: { type: 'category', major: '交通費', minor: 'その他交通費', review: true } },
+    { name: '通信費', conditions: { major: ['通信費'] }, action: { type: 'category', major: '通信費', minor: '通信費' } },
+    { name: '住宅', conditions: { major: ['住宅'] }, action: { type: 'category', major: '住宅', minor: '住宅' } },
+    { name: '水道・光熱費はインフラ', conditions: { major: ['水道・光熱費'] }, action: { type: 'category', major: '水道・光熱費', minor: 'インフラ' } },
+    { name: '税・社会保障は生命保険', conditions: { major: ['税・社会保障'] }, action: { type: 'category', major: '税・社会保障', minor: '生命保険' } },
+    { name: '奨学金返済', conditions: { major: ['その他固定費'], minor: ['奨学金返済'] }, action: { type: 'category', major: 'その他', minor: '奨学金返済' } },
+    { name: 'その他固定費：その他', conditions: { major: ['その他固定費'] }, action: { type: 'category', major: 'その他', minor: 'その他', review: true } },
+    { name: 'その他：その他', conditions: { major: ['その他'] }, action: { type: 'category', major: 'その他', minor: 'その他' } },
+    { name: '未分類は要確認', conditions: { major: ['未分類'] }, action: { type: 'review' } },
+    { name: 'どれにも当てはまらない', conditions: {}, action: { type: 'review' } },
+  ].map((r, i) => ({ purpose: 'migration', enabled: true, priority: (i + 1) * 10, ...r }));
+
+  const EXCLUDE_REASONS = {
+    transfer: '口座間の移動',
+    not_target: 'MFで計算対象外',
+    charge: 'チャージ',
+    settled: '精算で相殺',
+    manual: '手動で除外',
+  };
+
+  /* ── 小さな道具 ── */
+  function norm(s) { return String(s == null ? '' : s).trim(); }
+
+  function parseAmount(v) {
+    if (typeof v === 'number') return Math.round(v);
+    const s = norm(v).replace(/[^\d.\-−]/g, '').replace('−', '-');
+    if (!s || s === '-') return null;
+    const n = Number(s);
+    return Number.isFinite(n) ? Math.round(n) : null;
+  }
+
+  /* Excel の日付は、文字列（2026/11/30）か、シリアル値（数値）のどちらかで来る。 */
+  function parseDate(v) {
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000);
+      return d.toISOString().slice(0, 10);
+    }
+    if (v instanceof Date && !isNaN(v)) {
+      const y = v.getFullYear(), m = v.getMonth() + 1, d = v.getDate();
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+    const m = norm(v).match(/^(\d{4})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})/);
+    if (!m) return null;
+    return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  }
+
+  /* ID が空の行のための代わりの鍵。同じ内容が同じシートに複数あっても区別できるよう、
+     呼び出し側で出現回数を付け足す。 */
+  function hashKey(s) {
+    let h1 = 0x811c9dc5, h2 = 0x01000193;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+      h2 = Math.imul(h2 ^ c, 2246822519) >>> 0;
+    }
+    return h1.toString(36) + h2.toString(36);
+  }
+
+  /* 見出し行から列の位置を見つける。少し表記が違っても拾えるようにしておく。 */
+  const COLS = {
+    target: h => h === '計算対象',
+    date: h => h === '日付',
+    content: h => h === '内容',
+    amount: h => h.startsWith('金額'),
+    account: h => h.startsWith('保有金融機関'),
+    major: h => h === '大項目',
+    minor: h => h === '中項目',
+    memo: h => h === 'メモ',
+    transfer: h => h === '振替',
+    id: h => h === 'ID',
+  };
+  function findHeader(rows) {
+    for (let r = 0; r < Math.min(rows.length, 10); r++) {
+      const cells = (rows[r] || []).map(norm);
+      if (!cells.includes('日付') || !cells.some(c => c.startsWith('金額'))) continue;
+      const idx = {};
+      for (const [key, test] of Object.entries(COLS)) idx[key] = cells.findIndex(test);
+      return { row: r, idx };
+    }
+    return null;
+  }
+
+  /* ── 月別シート（YYMM）を読む ──
+     workbook は SheetJS の形（SheetNames と Sheets）。sheetToRows は
+     「シート → 行の配列の配列」に変える関数（ブラウザでは XLSX.utils.sheet_to_json(.., {header:1})）。
+     戻り値 rows の1件は、DB に入れる前の明細（カテゴリはまだ付けない）。 */
+  function parseMonthlySheets(workbook, sheetToRows) {
+    const sheets = workbook.SheetNames.filter(n => /^\d{4}$/.test(norm(n))).sort();
+    const rows = [], perSheet = [], seen = new Map(), warnings = [];
+    for (const name of sheets) {
+      const grid = sheetToRows(workbook.Sheets[name]);
+      const head = findHeader(grid);
+      const stat = { sheet: name, rows: 0, skipped: 0, duplicates: 0, noId: 0 };
+      perSheet.push(stat);
+      if (!head) { warnings.push(`シート ${name}：見出し行が見つからないので読み飛ばしました`); continue; }
+      const ix = head.idx;
+      const occurrences = new Map();
+      for (let r = head.row + 1; r < grid.length; r++) {
+        const line = grid[r] || [];
+        const cell = k => (ix[k] >= 0 ? line[ix[k]] : '');
+        const date = parseDate(cell('date'));
+        const amount = parseAmount(cell('amount'));
+        if (!date && amount == null && !norm(cell('content'))) continue; // 空行
+        if (!date || amount == null) { stat.skipped++; warnings.push(`シート ${name} の ${r + 1} 行目：日付か金額が読めないので読み飛ばしました`); continue; }
+        const raw = {
+          計算対象: norm(cell('target')), 日付: norm(cell('date')), 内容: norm(cell('content')),
+          金額: amount, 保有金融機関: norm(cell('account')), 大項目: norm(cell('major')),
+          中項目: norm(cell('minor')), メモ: norm(cell('memo')), 振替: norm(cell('transfer')),
+          ID: norm(cell('id')), シート: name,
+        };
+        let mfId = raw.ID;
+        if (!mfId) {
+          const base = [date, raw.内容, amount, raw.保有金融機関].join('|');
+          const n = (occurrences.get(base) || 0) + 1;
+          occurrences.set(base, n);
+          mfId = `local:${name}:${hashKey(base)}:${n}`;
+          stat.noId++;
+        }
+        if (seen.has(mfId)) { stat.duplicates++; warnings.push(`シート ${name}：ID ${mfId} はシート ${seen.get(mfId)} にもあるので2つ目を読み飛ばしました`); continue; }
+        seen.set(mfId, name);
+        rows.push({
+          mf_id: mfId, raw, date, content: raw.内容, amount, account: raw.保有金融機関, memo: raw.メモ,
+        });
+        stat.rows++;
+      }
+    }
+    return { sheets, rows, perSheet, warnings };
+  }
+
+  /* ── 「毎月収支まとめ」を読む ──
+     「年／月」の下にある YYMM の行を見出しにし、収入と支出の区画の各行を
+     { yymm: { ラベル: 金額 } } にする。ラベルは「2026～」列（無ければ「～2025」列）。 */
+  function parseSummarySheet(workbook, sheetToRows, sheetName = '毎月収支まとめ') {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) return null;
+    const grid = sheetToRows(sheet).map(r => (r || []).map(norm));
+    let codeRow = -1;
+    for (let r = 0; r < Math.min(grid.length, 30); r++) {
+      const row = grid[r];
+      const nCodes = row.filter(c => /^\d{4}$/.test(c)).length;
+      if (nCodes && (row.includes('～2025') || row.includes('2026～') || nCodes >= 3)) { codeRow = r; break; }
+    }
+    if (codeRow < 0) return null;
+    const head = grid[codeRow];
+    const colOld = head.indexOf('～2025'), colNew = head.indexOf('2026～');
+    const months = [];
+    head.forEach((c, i) => { if (/^\d{4}$/.test(c)) months.push([c, i]); });
+    const sectionCol = colOld > 0 ? colOld - 1 : 2;
+    const out = {};
+    for (const [m] of months) out[m] = { 収入: {}, 支出: {} };
+    let section = null;
+    for (let r = codeRow + 1; r < grid.length; r++) {
+      const line = grid[r];
+      const sec = line[sectionCol];
+      if (sec === '収入' || sec === '支出') section = sec;
+      else if (sec) section = null; // 「割合」などの区画に入ったら終わり
+      if (!section) continue;
+      const label = (colNew >= 0 && line[colNew]) || (colOld >= 0 && line[colOld]) || '';
+      if (!label) continue;
+      for (const [m, i] of months) {
+        const v = parseAmount(line[i]);
+        if (v != null) out[m][section][label] = v;
+      }
+    }
+    return out;
+  }
+
+  /* ── ルールで判定する ──
+     tx は { date, amount, memo, content, raw:{大項目,中項目,計算対象,振替} }。
+     catIndex は "大項目／中項目" → カテゴリ（id を持つ）の Map。
+     戻り値 { category_id, status, exclude_reason, needs_review, review_reason, rule } */
+  function catKey(major, minor) { return `${major}／${minor}`; }
+
+  function matches(rule, tx) {
+    const c = rule.conditions || {};
+    const major = norm(tx.raw && tx.raw.大項目), minor = norm(tx.raw && tx.raw.中項目);
+    if (c.major && !c.major.includes(major)) return false;
+    if (c.minor && !c.minor.includes(minor)) return false;
+    if (c.date_before && !(tx.date < c.date_before)) return false;
+    if (c.sign === 'income' && !(tx.amount > 0)) return false;
+    if (c.sign === 'expense' && !(tx.amount < 0)) return false;
+    const has = (text, words) => words.some(w => text.toLowerCase().includes(String(w).toLowerCase()));
+    if (c.memo_any && !has(norm(tx.memo), c.memo_any)) return false;
+    if (c.content_any && !has(norm(tx.content), c.content_any)) return false;
+    return true;
+  }
+
+  function classify(tx, rules, catIndex) {
+    const out = { category_id: null, status: 'active', exclude_reason: null, needs_review: false, review_reason: null, rule: null };
+    const raw = tx.raw || {};
+    if (norm(raw.振替) === '1') { out.status = 'excluded'; out.exclude_reason = 'transfer'; }
+    else if (norm(raw.計算対象) === '0') { out.status = 'excluded'; out.exclude_reason = 'not_target'; }
+    const ordered = rules.filter(r => r.enabled !== false).slice().sort((a, b) => a.priority - b.priority);
+    const original = catKey(norm(raw.大項目), norm(raw.中項目));
+    for (const rule of ordered) {
+      if (!matches(rule, tx)) continue;
+      const a = rule.action || {};
+      if (a.type === 'identity') {
+        const c = catIndex.get(original);
+        if (!c) continue;
+        out.category_id = c.id;
+      } else if (a.type === 'category') {
+        const c = catIndex.get(catKey(a.major, a.minor));
+        if (!c) { out.needs_review = true; out.review_reason = `ルール「${rule.name}」の行き先 ${catKey(a.major, a.minor)} がカテゴリ表にない`; }
+        else out.category_id = c.id;
+        if (a.review) { out.needs_review = true; out.review_reason = `読み替えが曖昧（元：${original}）`; }
+      } else if (a.type === 'exclude') {
+        out.status = 'excluded';
+        out.exclude_reason = a.reason || 'manual';
+        // カテゴリは、残りのルールの「そのまま」と同じ考え方で付けておく（戻すとき用）
+        const c = catIndex.get(original);
+        if (c) out.category_id = c.id;
+      } else if (a.type === 'review') {
+        out.needs_review = true;
+        out.review_reason = `新体系に当てはまらない（元：${original}）`;
+      }
+      out.rule = rule.name;
+      break;
+    }
+    // 集計から外れる行（口座間の移動など）は、カテゴリが無くても確認不要
+    if (out.status === 'excluded' && !out.category_id && out.needs_review) {
+      out.needs_review = false; out.review_reason = null;
+    }
+    return out;
+  }
+
+  function buildCatIndex(categories) {
+    const m = new Map();
+    for (const c of categories) m.set(catKey(c.major, c.minor), c);
+    return m;
+  }
+
+  /* ── 月ごとの集計 ──
+     集計対象（status=active）の明細だけを、カテゴリの中項目ごとに足す。
+     支出は正の数で返す（まとめ表と同じ向き）。 */
+  function yymmOf(date) { return date.slice(2, 4) + date.slice(5, 7); }
+
+  function monthlyTotals(transactions, categoriesById) {
+    const out = {};
+    for (const t of transactions) {
+      if (t.status !== 'active') continue;
+      const m = yymmOf(t.date);
+      const o = out[m] || (out[m] = { income: {}, expense: {}, incomeTotal: 0, expenseTotal: 0, expenseCore: 0, uncategorized: 0 });
+      const c = t.category_id ? categoriesById.get(t.category_id) : null;
+      if (!c) { o.uncategorized += t.amount; continue; }
+      if (c.kind === 'income') {
+        o.income[c.minor] = (o.income[c.minor] || 0) + t.amount;
+        if (c.minor !== 'その他立替分') o.incomeTotal += t.amount;
+      } else {
+        const v = -t.amount;
+        o.expense[c.minor] = (o.expense[c.minor] || 0) + v;
+        o.expenseTotal += v;
+        if (c.summary_group !== 'その他') o.expenseCore += v;
+      }
+    }
+    return out;
+  }
+
+  /* 照合：アプリの集計とまとめ表を並べる。2026年以降はカテゴリ別も、それより前は合計だけ。 */
+  function compareWithSummary(totals, summary) {
+    const rows = [];
+    const months = Object.keys(summary || {}).sort().reverse();
+    for (const m of months) {
+      const s = summary[m], a = totals[m] || { income: {}, expense: {}, incomeTotal: 0, expenseTotal: 0, expenseCore: 0 };
+      const items = [];
+      const push = (label, sheetVal, appVal) => {
+        if (sheetVal == null) return;
+        items.push({ label, sheet: sheetVal, app: appVal || 0, diff: (appVal || 0) - sheetVal });
+      };
+      push('給与', s.収入['給与'], a.income['給与']);
+      push('収入 合計', s.収入['合計'], a.incomeTotal);
+      push('支出 合計(その他含)', s.支出['合計(その他含)'], a.expenseTotal);
+      if (m >= '2601') {
+        push('支出 合計(その他不含)', s.支出['合計(その他不含)'], a.expenseCore);
+        for (const [label, v] of Object.entries(s.支出)) {
+          if (label.startsWith('合計') || label === '趣味・娯楽') continue;
+          push(label, v, a.expense[label]);
+        }
+      }
+      rows.push({ month: m, items, ok: items.every(i => i.diff === 0) });
+    }
+    return rows;
+  }
+
+  return {
+    DEFAULT_CATEGORIES, DEFAULT_RULES, EXCLUDE_REASONS,
+    parseAmount, parseDate, parseMonthlySheets, parseSummarySheet,
+    classify, buildCatIndex, catKey, monthlyTotals, compareWithSummary, yymmOf,
+  };
+});

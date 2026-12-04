@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tomoya Kakeibo</title>
+<link rel="preconnect" href="https://itvumfppblhirvbuynwt.supabase.co">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="kb-core.js?v=1"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+/* 色と文字はメモアプリと同じ */
+:root {
+  --bg: #f5f4f0; --surface: #faf9f7; --border: #e2e0d8;
+  --text: #1a1916; --text2: #6b6860; --text3: #a9a79f; --soft: #e8e6df;
+  --green: #2d6a4f; --greenbg: #eaf4ee; --red: #9b2c2c; --redbg: #fdf0f0;
+  --amber: #a9720b; --amberbg: #f8f0dd;
+  --mono: 'BIZ UDGothic', monospace; --sans: 'BIZ UDPGothic', sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141412; --surface: #1c1b18; --border: #2e2c28;
+    --text: #f0ede6; --text2: #8a877e; --text3: #4a4844; --soft: #252320;
+    --green: #4ade80; --greenbg: #0d2e1a; --red: #f87171; --redbg: #2a0f0f;
+    --amber: #f2c14e; --amberbg: #2b230e;
+  }
+}
+html, body { min-height: 100%; font-family: var(--sans); background: var(--bg); color: var(--text); font-size: 14px; }
+button, select, input { font-family: var(--sans); font-size: 13px; color: var(--text); }
+button { cursor: pointer; }
+
+/* ログイン */
+#login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+#login-screen.hide { display: none; }
+#login-box { width: 100%; max-width: 300px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 28px 26px; }
+#login-box h1 { font-size: 16px; font-weight: 500; margin-bottom: 4px; }
+#login-box p { font-size: 12px; color: var(--text3); margin-bottom: 20px; font-family: var(--mono); }
+#login-box input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 14px; outline: none; margin-bottom: 10px; }
+#login-box button { width: 100%; padding: 10px; border: none; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 14px; margin-top: 4px; }
+#login-err { color: var(--red); font-size: 12px; margin-top: 10px; min-height: 1em; }
+
+/* 全体 */
+#app { display: none; }
+#app.show { display: block; }
+header { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 18px; padding: 0 20px; height: 52px; }
+header h1 { font-size: 15px; font-weight: 700; white-space: nowrap; }
+nav { display: flex; gap: 2px; flex: 1; }
+nav button { background: none; border: none; padding: 8px 12px; border-radius: 6px; color: var(--text2); }
+nav button:hover { background: var(--soft); }
+nav button.active { background: var(--text); color: var(--bg); }
+.badge[hidden] { display: none; }
+.badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--amber); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.hdr-right { display: flex; align-items: center; gap: 10px; color: var(--text3); font-size: 12px; }
+.ghost { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+.ghost:hover { background: var(--soft); }
+.primary { background: var(--text); color: var(--bg); border: none; border-radius: 6px; padding: 8px 14px; }
+.primary:disabled { opacity: .4; cursor: default; }
+main { padding: 20px; max-width: 1280px; margin: 0 auto; }
+section.view { display: none; }
+section.view.show { display: block; }
+h2 { font-size: 15px; margin: 4px 0 12px; }
+h3 { font-size: 13px; margin: 18px 0 8px; color: var(--text2); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+.muted { color: var(--text2); font-size: 12px; line-height: 1.7; }
+.num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.pos { color: var(--green); }
+.neg { color: var(--text); }
+.warn { color: var(--amber); }
+.bad { color: var(--red); }
+.ok { color: var(--green); }
+
+/* 明細一覧 */
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.toolbar select, .toolbar input { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.toolbar input[type=search] { width: 200px; }
+.summary-line { display: flex; gap: 18px; font-size: 12px; color: var(--text2); margin-bottom: 8px; flex-wrap: wrap; }
+.summary-line b { font-family: var(--mono); color: var(--text); font-weight: 400; }
+#bulkbar { display: none; position: sticky; top: 52px; z-index: 5; background: var(--amberbg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; gap: 8px; align-items: center; flex-wrap: wrap; }
+#bulkbar.show { display: flex; }
+#bulkbar select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 400; color: var(--text3); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr.excluded td { color: var(--text3); }
+tr.excluded td.content { text-decoration: line-through; }
+tr.review td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
+tr:hover td { background: var(--soft); }
+td.content { max-width: 360px; }
+.tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--soft); color: var(--text2); white-space: nowrap; }
+.tag.amber { background: var(--amberbg); color: var(--amber); }
+.tag.red { background: var(--redbg); color: var(--red); }
+.orig { font-size: 11px; color: var(--text3); }
+.more { text-align: center; padding: 12px; }
+
+/* 取り込み・照合 */
+.drop { border: 1px dashed var(--text3); border-radius: 10px; padding: 22px; text-align: center; color: var(--text2); }
+.drop input { margin-top: 10px; }
+.progress { height: 6px; background: var(--soft); border-radius: 3px; overflow: hidden; margin: 10px 0; }
+.progress div { height: 100%; width: 0; background: var(--green); transition: width .2s; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+.scroll { max-height: 420px; overflow: auto; }
+details { border-bottom: 1px solid var(--border); }
+details summary { cursor: pointer; padding: 8px 4px; display: flex; gap: 14px; align-items: center; list-style: none; }
+details summary::-webkit-details-marker { display: none; }
+details summary .m { font-family: var(--mono); width: 60px; }
+details table { margin: 0 0 10px 0; }
+ul.warnings { margin: 6px 0 0 18px; font-size: 12px; color: var(--amber); line-height: 1.7; }
+#toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50; }
+#toast.show { opacity: 1; }
+#loading { padding: 40px; text-align: center; color: var(--text3); }
+</style>
+</head>
+<body>
+
+<div id="login-screen">
+  <div id="login-box">
+    <h1>Tomoya Kakeibo</h1>
+    <p>メモアプリと同じアカウントでログイン</p>
+    <input id="login-email" type="email" placeholder="メールアドレス" autocomplete="username">
+    <input id="login-pass" type="password" placeholder="パスワード" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+    <button onclick="doLogin()">ログイン</button>
+    <div id="login-err"></div>
+  </div>
+</div>
+
+<div id="app">
+  <header>
+    <h1>Tomoya Kakeibo</h1>
+    <nav>
+      <button data-view="list" onclick="showView('list')">明細</button>
+      <button data-view="review" onclick="showView('review')">要確認<span class="badge" id="review-badge" hidden></span></button>
+      <button data-view="import" onclick="showView('import')">取り込み</button>
+      <button data-view="check" onclick="showView('check')">照合</button>
+      <button data-view="master" onclick="showView('master')">カテゴリ・ルール</button>
+    </nav>
+    <div class="hdr-right">
+      <span id="user-email"></span>
+      <button class="ghost" onclick="doLogout()">ログアウト</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="loading">読み込み中…</div>
+
+    <!-- 明細と要確認は同じ一覧を使い、絞り込み条件だけを変える -->
+    <section class="view" id="view-list">
+      <div class="toolbar">
+        <select id="f-month" onchange="setFilter('month', this.value)"></select>
+        <select id="f-cat" onchange="setFilter('cat', this.value)"></select>
+        <select id="f-status" onchange="setFilter('status', this.value)">
+          <option value="all">すべて</option>
+          <option value="active">集計対象</option>
+          <option value="excluded">集計対象外</option>
+          <option value="review">要確認</option>
+        </select>
+        <input type="search" id="f-q" placeholder="内容・メモ・口座で検索" oninput="setFilter('q', this.value)">
+      </div>
+      <div class="summary-line" id="list-summary"></div>
+      <div id="bulkbar">
+        <span id="bulk-count"></span>
+        <select id="bulk-cat"></select>
+        <button class="ghost" onclick="bulkSetCategory()">カテゴリを変更</button>
+        <button class="ghost" onclick="bulkResolve()">確認済みにする</button>
+        <button class="ghost" onclick="bulkStatus('excluded')">集計から外す</button>
+        <button class="ghost" onclick="bulkStatus('active')">集計に戻す</button>
+        <button class="ghost" onclick="clearSelection()">選択を解除</button>
+      </div>
+      <div class="card" style="padding:4px 8px">
+        <table>
+          <thead><tr>
+            <th><input type="checkbox" id="check-all" onchange="toggleAll(this.checked)"></th>
+            <th>日付</th><th>内容</th><th class="num">金額</th><th>口座</th><th>カテゴリ</th><th>メモ</th><th>状態</th>
+          </tr></thead>
+          <tbody id="tx-body"></tbody>
+        </table>
+        <div class="more" id="tx-more"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-import">
+      <div class="card">
+        <h2>過去分の取り込み（スプレッドシートを書き出した Excel）</h2>
+        <p class="muted">
+          スプレッドシートで「ファイル → ダウンロード → Microsoft Excel (.xlsx)」で保存したファイルを選んでください。<br>
+          4桁名（YYMM）の月別シートだけを読み、ほかのシートは「毎月収支まとめ」を照合用に読む以外は使いません。<br>
+          読み込んだ時点ではまだ保存しません。下に出る結果を確認してから「取り込む」を押してください。
+        </p>
+        <div class="drop" style="margin-top:12px">
+          <div>Excel ファイル（.xlsx）を選択</div>
+          <input type="file" id="xlsx-file" accept=".xlsx,.xls" onchange="onXlsxChosen(this.files[0])">
+        </div>
+        <div id="xlsx-preview"></div>
+      </div>
+      <div class="card">
+        <h2>MF の CSV 取り込み</h2>
+        <p class="muted">毎月の CSV 取り込みは次の段階で追加します。</p>
+      </div>
+      <div class="card">
+        <h2>カテゴリの読み替えをやり直す</h2>
+        <p class="muted">
+          ルールを変えたときなどに、取り込んだ明細へもう一度ルールを当てます。<br>
+          手で直したカテゴリ・集計対象・確認済みの印は変えません。
+        </p>
+        <div style="margin-top:10px"><button class="ghost" onclick="rerunRules()">読み替えをやり直す</button></div>
+        <div id="rerun-result" class="muted" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
+        <h2>取り込み履歴</h2>
+        <div id="import-history" class="muted"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-check">
+      <div class="card">
+        <h2>「毎月収支まとめ」との照合</h2>
+        <p class="muted">
+          アプリで集計した数字と、取り込んだ Excel の「毎月収支まとめ」の数字を月ごとに並べます。<br>
+          2026年以降はカテゴリ別にも比べます。2025年以前はまとめ表のカテゴリが旧体系なので、給与と合計だけを比べます。<br>
+          差がある月は、明細の「月」で絞り込んでカテゴリや集計対象を直すと、ここに反映されます。
+        </p>
+      </div>
+      <div class="card" id="check-body"></div>
+    </section>
+
+    <section class="view" id="view-master">
+      <div class="grid2">
+        <div class="card">
+          <h2>カテゴリ（新体系）</h2>
+          <div id="cat-table"></div>
+        </div>
+        <div class="card">
+          <h2>読み替えルール</h2>
+          <p class="muted">上から順に調べ、最初に当てはまったものを使います。編集は次の段階で追加します。</p>
+          <div id="rule-table" class="scroll" style="margin-top:8px"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ── 接続先（メモアプリと同じ Supabase プロジェクト） ── */
+const SUPABASE_URL = 'https://itvumfppblhirvbuynwt.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_iOkh_MHaXukHHDHV8d8Shw__rwczL54';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  global: { fetch: (url, opts) => fetch(url, { ...(opts || {}), cache: 'no-store' }) }
+});
+
+let uid = null;
+let categories = [], catById = new Map(), catIndex = new Map();
+let rules = [];
+let txs = [];
+let settings = { data: {} };
+let imports = [];
+let view = 'list';
+const filters = { month: '', cat: '', status: 'all', q: '' };
+const selected = new Set();
+let shownLimit = 500;
+let pendingXlsx = null;
+
+/* ── 小さな道具 ── */
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function yen(n) { return (n < 0 ? '-' : '') + '¥' + Math.abs(n).toLocaleString('ja-JP'); }
+function fmt(n) { return Number(n || 0).toLocaleString('ja-JP'); }
+function monthLabel(yymm) { return `20${yymm.slice(0, 2)}年${Number(yymm.slice(2))}月`; }
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function catLabel(c) { return c ? `${c.major}／${c.minor}` : '未設定'; }
+/* 「au PAY（コード支払/プリペイドカード）」のような長い口座名は、表ではかっこ書きを省く */
+function shortAccount(a) { return String(a || '').replace(/[（(].*[)）]$/, '').trim(); }
+function chunk(arr, n) { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; }
+
+/* ── ログイン（メモアプリと同じアカウント。同じサイト上ならログイン状態も共有される） ── */
+async function doLogin() {
+  const email = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-pass').value;
+  const err = document.getElementById('login-err');
+  err.textContent = '';
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) { err.textContent = 'ログインできませんでした: ' + error.message; return; }
+  enterApp(data.user);
+}
+async function doLogout() {
+  await sb.auth.signOut();
+  location.reload();
+}
+async function enterApp(user) {
+  uid = user.id;
+  document.getElementById('user-email').textContent = user.email || '';
+  document.getElementById('login-screen').classList.add('hide');
+  document.getElementById('app').classList.add('show');
+  try {
+    await ensureDefaults();
+    await loadAll();
+    document.getElementById('loading').style.display = 'none';
+    showView(txs.length ? 'list' : 'import');
+  } catch (e) {
+    document.getElementById('loading').textContent = '読み込みに失敗しました: ' + (e.message || e);
+  }
+}
+
+/* ── 初回だけ：カテゴリ表と読み替えルールの初期値を入れる ── */
+async function ensureDefaults() {
+  const { count: nCat, error: e1 } = await sb.from('kb_categories').select('id', { count: 'exact', head: true });
+  if (e1) throw e1;
+  if (!nCat) {
+    const { error } = await sb.from('kb_categories').insert(KB.DEFAULT_CATEGORIES.map(c => ({ ...c, user_id: uid })));
+    if (error) throw error;
+  }
+  const { count: nRule, error: e2 } = await sb.from('kb_rules').select('id', { count: 'exact', head: true });
+  if (e2) throw e2;
+  if (!nRule) {
+    const { error } = await sb.from('kb_rules').insert(KB.DEFAULT_RULES.map(r => ({ ...r, user_id: uid })));
+    if (error) throw error;
+  }
+}
+
+/* ── 読み込み ── */
+async function fetchAllRows(table, columns, order) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    let q = sb.from(table).select(columns).range(from, from + 999);
+    for (const [col, asc] of order) q = q.order(col, { ascending: asc });
+    const { data, error } = await q;
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) break;
+  }
+  return out;
+}
+async function loadAll() {
+  const [cats, rs, ts, st, im] = await Promise.all([
+    fetchAllRows('kb_categories', '*', [['sort_order', true]]),
+    fetchAllRows('kb_rules', '*', [['priority', true]]),
+    fetchAllRows('kb_transactions', 'id,mf_id,source,raw,date,content,amount,account,memo,category_id,status,exclude_reason,edited_fields,needs_review,review_reason,settlement_id', [['date', false], ['id', true]]),
+    sb.from('kb_settings').select('*').maybeSingle(),
+    fetchAllRows('kb_imports', '*', [['created_at', false]]),
+  ]);
+  categories = cats; rules = rs; txs = ts; imports = im;
+  settings = st.data || { data: {} };
+  catById = new Map(categories.map(c => [c.id, c]));
+  catIndex = KB.buildCatIndex(categories);
+  refreshFilterOptions();
+  renderAll();
+}
+
+/* ── 画面の切り替え ── */
+function showView(v) {
+  view = v;
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  const panel = (v === 'review') ? 'list' : v;
+  document.querySelectorAll('section.view').forEach(s => s.classList.toggle('show', s.id === 'view-' + panel));
+  if (v === 'review') { filters.status = 'review'; filters.month = 'all'; }
+  else if (v === 'list' && filters.status === 'review') { filters.status = 'all'; }
+  document.getElementById('f-status').value = filters.status;
+  document.getElementById('f-month').value = filters.month;
+  clearSelection(false);
+  shownLimit = 500;
+  renderAll();
+}
+function renderAll() {
+  const nReview = txs.filter(t => t.needs_review).length;
+  const badge = document.getElementById('review-badge');
+  badge.hidden = !nReview; badge.textContent = nReview;
+  if (view === 'list' || view === 'review') renderList();
+  if (view === 'import') renderImportHistory();
+  if (view === 'check') renderCheck();
+  if (view === 'master') renderMaster();
+}
+
+/* ── 明細一覧 ── */
+function refreshFilterOptions() {
+  const months = [...new Set(txs.map(t => KB.yymmOf(t.date)))].sort().reverse();
+  if (!filters.month || (filters.month !== 'all' && !months.includes(filters.month))) filters.month = months[0] || 'all';
+  document.getElementById('f-month').innerHTML =
+    `<option value="all">全期間</option>` + months.map(m => `<option value="${m}">${monthLabel(m)}</option>`).join('');
+  document.getElementById('f-month').value = filters.month;
+  const catOpts = categories.map(c => `<option value="${c.id}">${esc(catLabel(c))}</option>`).join('');
+  document.getElementById('f-cat').innerHTML = `<option value="">カテゴリ：すべて</option><option value="none">カテゴリ：未設定</option>` + catOpts;
+  document.getElementById('f-cat').value = filters.cat;
+  document.getElementById('bulk-cat').innerHTML = catOpts;
+}
+function setFilter(k, v) {
+  filters[k] = v;
+  if (k === 'status' && view === 'review' && v !== 'review') { view = 'list'; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.view === 'list')); }
+  shownLimit = 500;
+  clearSelection(false);
+  renderList();
+}
+function filteredTxs() {
+  const q = filters.q.trim().toLowerCase();
+  return txs.filter(t => {
+    if (filters.month && filters.month !== 'all' && KB.yymmOf(t.date) !== filters.month) return false;
+    if (filters.cat === 'none' && t.category_id) return false;
+    if (filters.cat && filters.cat !== 'none' && t.category_id !== filters.cat) return false;
+    if (filters.status === 'active' && t.status !== 'active') return false;
+    if (filters.status === 'excluded' && t.status !== 'excluded') return false;
+    if (filters.status === 'review' && !t.needs_review) return false;
+    if (q && !(`${t.content} ${t.memo} ${t.account}`.toLowerCase().includes(q))) return false;
+    return true;
+  });
+}
+function renderList() {
+  const list = filteredTxs();
+  const act = list.filter(t => t.status === 'active');
+  const inc = act.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0);
+  const exp = act.filter(t => t.amount < 0).reduce((s, t) => s - t.amount, 0);
+  document.getElementById('list-summary').innerHTML =
+    `<span>${fmt(list.length)} 件</span><span>集計対象の入金 <b>${yen(inc)}</b></span><span>集計対象の出金 <b>${yen(exp)}</b></span>` +
+    `<span>要確認 <b>${fmt(list.filter(t => t.needs_review).length)}</b> 件</span>`;
+  const rows = list.slice(0, shownLimit).map(t => {
+    const c = catById.get(t.category_id);
+    const raw = t.raw || {};
+    const orig = `${raw.大項目 || ''}／${raw.中項目 || ''}`;
+    const changed = c && orig !== catLabel(c);
+    const state = [];
+    if (t.status === 'excluded') state.push(`<span class="tag">${esc(KB.EXCLUDE_REASONS[t.exclude_reason] || '対象外')}</span>`);
+    if (t.needs_review) state.push(`<span class="tag amber" title="${esc(t.review_reason || '')}">要確認</span>`);
+    if ((t.edited_fields || []).length) state.push(`<span class="tag" title="手で直した項目：${esc(t.edited_fields.join(', '))}">修正済</span>`);
+    return `<tr class="${t.status === 'excluded' ? 'excluded' : ''} ${t.needs_review ? 'review' : ''}">
+      <td><input type="checkbox" data-id="${t.id}" ${selected.has(t.id) ? 'checked' : ''} onchange="toggleOne('${t.id}', this.checked)"></td>
+      <td class="num" style="text-align:left">${esc(t.date.slice(5).replace('-', '/'))}</td>
+      <td class="content">${esc(t.content)}</td>
+      <td class="num ${t.amount > 0 ? 'pos' : 'neg'}">${yen(t.amount)}</td>
+      <td title="${esc(t.account)}">${esc(shortAccount(t.account))}</td>
+      <td>${c ? esc(catLabel(c)) : (t.status === 'excluded' ? '<span class="muted">—</span>' : '<span class="tag red">未設定</span>')}${changed || (!c && t.status !== 'excluded') ? `<div class="orig">元：${esc(orig)}</div>` : ''}</td>
+      <td>${esc(t.memo)}</td>
+      <td>${state.join(' ')}${t.needs_review && t.review_reason ? `<div class="orig">${esc(t.review_reason)}</div>` : ''}</td>
+    </tr>`;
+  });
+  document.getElementById('tx-body').innerHTML = rows.join('') ||
+    `<tr><td colspan="8" class="muted" style="padding:24px;text-align:center">${txs.length ? '条件に合う明細はありません' : 'まだ明細がありません。「取り込み」から過去分を取り込んでください。'}</td></tr>`;
+  document.getElementById('tx-more').innerHTML = list.length > shownLimit
+    ? `<button class="ghost" onclick="shownLimit += 500; renderList()">さらに表示（残り ${fmt(list.length - shownLimit)} 件）</button>` : '';
+  updateBulkbar();
+}
+
+/* ── 選択と一括操作 ── */
+function toggleOne(id, on) { on ? selected.add(id) : selected.delete(id); updateBulkbar(); }
+function toggleAll(on) {
+  const ids = filteredTxs().slice(0, shownLimit).map(t => t.id);
+  ids.forEach(id => on ? selected.add(id) : selected.delete(id));
+  renderList();
+}
+function clearSelection(render = true) {
+  selected.clear();
+  const ca = document.getElementById('check-all'); if (ca) ca.checked = false;
+  if (render) renderList();
+}
+function updateBulkbar() {
+  document.getElementById('bulkbar').classList.toggle('show', selected.size > 0);
+  document.getElementById('bulk-count').textContent = `${selected.size} 件を選択中`;
+}
+
+/* 同じ変更を複数の明細に当てる。edited_fields（手で直した項目）は行ごとに違いうるので、
+   変更後の edited_fields が同じ行どうしをまとめて更新する。 */
+async function applyPatch(ids, patch, fieldsTouched) {
+  const groups = new Map();
+  for (const id of ids) {
+    const t = txs.find(x => x.id === id);
+    if (!t) continue;
+    const ef = [...new Set([...(t.edited_fields || []), ...fieldsTouched])].sort();
+    const key = JSON.stringify(ef);
+    if (!groups.has(key)) groups.set(key, { ef, ids: [] });
+    groups.get(key).ids.push(id);
+  }
+  for (const { ef, ids: gids } of groups.values()) {
+    for (const part of chunk(gids, 200)) {
+      const { error } = await sb.from('kb_transactions').update({ ...patch, edited_fields: ef }).in('id', part);
+      if (error) { toast('保存に失敗しました: ' + error.message); throw error; }
+      for (const id of part) Object.assign(txs.find(x => x.id === id), patch, { edited_fields: ef });
+    }
+  }
+}
+async function bulkSetCategory() {
+  const catId = document.getElementById('bulk-cat').value;
+  const ids = [...selected];
+  await applyPatch(ids, { category_id: catId, needs_review: false, review_reason: null }, ['category', 'review']);
+  toast(`${ids.length} 件のカテゴリを「${catLabel(catById.get(catId))}」にしました`);
+  clearSelection(false); renderAll();
+}
+async function bulkResolve() {
+  const ids = [...selected];
+  await applyPatch(ids, { needs_review: false, review_reason: null }, ['review']);
+  toast(`${ids.length} 件を確認済みにしました`);
+  clearSelection(false); renderAll();
+}
+async function bulkStatus(status) {
+  const ids = [...selected];
+  const patch = status === 'excluded' ? { status, exclude_reason: 'manual' } : { status, exclude_reason: null };
+  await applyPatch(ids, patch, ['status']);
+  toast(`${ids.length} 件を${status === 'excluded' ? '集計から外しました' : '集計に戻しました'}`);
+  clearSelection(false); renderAll();
+}
+
+/* ── 過去分（Excel）の取り込み ── */
+const sheetToRows = s => XLSX.utils.sheet_to_json(s, { header: 1, raw: true, defval: '' });
+
+async function onXlsxChosen(file) {
+  const box = document.getElementById('xlsx-preview');
+  pendingXlsx = null;
+  if (!file) { box.innerHTML = ''; return; }
+  box.innerHTML = '<p class="muted" style="margin-top:12px">読み込み中…</p>';
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const parsed = KB.parseMonthlySheets(wb, sheetToRows);
+    const summary = KB.parseSummarySheet(wb, sheetToRows);
+    for (const r of parsed.rows) Object.assign(r, KB.classify(r, rules, catIndex));
+    pendingXlsx = { file: file.name, parsed, summary };
+    renderXlsxPreview();
+  } catch (e) {
+    box.innerHTML = `<p class="bad" style="margin-top:12px">読み込めませんでした: ${esc(e.message || e)}</p>`;
+  }
+}
+function renderXlsxPreview() {
+  const { parsed, summary } = pendingXlsx;
+  const rows = parsed.rows;
+  const existing = new Map(txs.map(t => [t.mf_id, t]));
+  const protectedCount = rows.filter(r => { const t = existing.get(r.mf_id); return t && (t.edited_fields || []).length; }).length;
+  const bySheet = new Map();
+  for (const r of rows) {
+    const s = r.raw.シート;
+    const o = bySheet.get(s) || bySheet.set(s, { n: 0, ex: 0, rv: 0, nocat: 0 }).get(s);
+    o.n++; if (r.status === 'excluded') o.ex++; if (r.needs_review) o.rv++; if (!r.category_id && r.status === 'active') o.nocat++;
+  }
+  // 元のカテゴリ → 新しいカテゴリの対応（件数順）
+  const pairs = new Map();
+  for (const r of rows) {
+    const from = `${r.raw.大項目 || '（空）'}／${r.raw.中項目 || '（空）'}`;
+    const to = r.status === 'excluded' && !r.category_id ? '（集計対象外）' : (r.category_id ? catLabel(catById.get(r.category_id)) : '（未設定）');
+    const k = from + '→' + to;
+    const o = pairs.get(k) || pairs.set(k, { from, to, n: 0, rv: 0, ex: 0 }).get(k);
+    o.n++; if (r.needs_review) o.rv++; if (r.status === 'excluded') o.ex++;
+  }
+  const pairRows = [...pairs.values()].sort((a, b) => a.from.localeCompare(b.from, 'ja') || b.n - a.n);
+  const tot = { n: rows.length, ex: rows.filter(r => r.status === 'excluded').length, rv: rows.filter(r => r.needs_review).length };
+  document.getElementById('xlsx-preview').innerHTML = `
+    <h3>読み込み結果（まだ保存していません）</h3>
+    <div class="summary-line">
+      <span>月別シート <b>${parsed.sheets.length}</b> 枚（${esc(parsed.sheets[0] || '')}〜${esc(parsed.sheets[parsed.sheets.length - 1] || '')}）</span>
+      <span>明細 <b>${fmt(tot.n)}</b> 件</span><span>集計対象外 <b>${fmt(tot.ex)}</b> 件</span><span>要確認 <b>${fmt(tot.rv)}</b> 件</span>
+      <span>まとめ表 <b>${summary ? Object.keys(summary).length + 'か月分' : '見つからず'}</b></span>
+    </div>
+    ${protectedCount ? `<p class="muted">すでに取り込み済みで手で直した明細 ${fmt(protectedCount)} 件は上書きしません。</p>` : ''}
+    ${parsed.warnings.length ? `<details><summary class="warn">注意 ${parsed.warnings.length} 件</summary><ul class="warnings">${parsed.warnings.slice(0, 200).map(w => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}
+    <div class="grid2" style="margin-top:12px">
+      <div>
+        <h3>シートごと</h3>
+        <div class="scroll"><table>
+          <thead><tr><th>シート</th><th class="num">件数</th><th class="num">対象外</th><th class="num">要確認</th></tr></thead>
+          <tbody>${[...bySheet.entries()].reverse().map(([s, o]) => `<tr><td>${esc(s)}</td><td class="num">${o.n}</td><td class="num">${o.ex}</td><td class="num ${o.rv ? 'warn' : ''}">${o.rv}</td></tr>`).join('')}</tbody>
+        </table></div>
+      </div>
+      <div>
+        <h3>カテゴリの読み替え（元 → 新）</h3>
+        <div class="scroll"><table>
+          <thead><tr><th>元</th><th>新</th><th class="num">件数</th><th class="num">要確認</th></tr></thead>
+          <tbody>${pairRows.map(p => `<tr><td>${esc(p.from)}</td><td>${esc(p.to)}</td><td class="num">${p.n}</td><td class="num ${p.rv ? 'warn' : ''}">${p.rv || ''}</td></tr>`).join('')}</tbody>
+        </table></div>
+      </div>
+    </div>
+    <div class="progress" id="xlsx-progress" style="display:none"><div></div></div>
+    <div style="margin-top:14px;display:flex;gap:10px;align-items:center">
+      <button class="primary" id="xlsx-go" onclick="commitXlsx()">この内容で取り込む</button>
+      <span class="muted" id="xlsx-status"></span>
+    </div>`;
+}
+async function commitXlsx() {
+  if (!pendingXlsx) return;
+  const btn = document.getElementById('xlsx-go'); btn.disabled = true;
+  const status = document.getElementById('xlsx-status');
+  const bar = document.getElementById('xlsx-progress'); bar.style.display = 'block';
+  const { parsed, summary, file } = pendingXlsx;
+  try {
+    const existing = new Map(txs.map(t => [t.mf_id, t]));
+    const toWrite = [], skipped = [];
+    for (const r of parsed.rows) {
+      const t = existing.get(r.mf_id);
+      if (t && (t.edited_fields || []).length) { skipped.push(r); continue; }
+      toWrite.push(r);
+    }
+    const stats = { sheets: parsed.sheets.length, rows: parsed.rows.length, written: toWrite.length, skipped_edited: skipped.length,
+      excluded: toWrite.filter(r => r.status === 'excluded').length, review: toWrite.filter(r => r.needs_review).length, warnings: parsed.warnings.length };
+    const { data: imp, error: e1 } = await sb.from('kb_imports').insert({ user_id: uid, kind: 'sheet_xlsx', filename: file, stats }).select().single();
+    if (e1) throw e1;
+    const payload = toWrite.map(r => ({
+      user_id: uid, mf_id: r.mf_id, source: 'sheet_import', import_id: imp.id, raw: r.raw,
+      date: r.date, content: r.content, amount: r.amount, account: r.account, memo: r.memo,
+      category_id: r.category_id, status: r.status, exclude_reason: r.exclude_reason,
+      needs_review: r.needs_review, review_reason: r.review_reason,
+    }));
+    const parts = chunk(payload, 500);
+    for (let i = 0; i < parts.length; i++) {
+      status.textContent = `保存中… ${fmt(Math.min((i + 1) * 500, payload.length))} / ${fmt(payload.length)} 件`;
+      const { error } = await sb.from('kb_transactions').upsert(parts[i], { onConflict: 'user_id,mf_id' });
+      if (error) throw error;
+      bar.firstElementChild.style.width = `${Math.round((i + 1) / parts.length * 100)}%`;
+    }
+    if (summary) {
+      const data = { ...(settings.data || {}), summary, summary_file: file, summary_at: new Date().toISOString() };
+      const { error } = await sb.from('kb_settings').upsert({ user_id: uid, data });
+      if (error) throw error;
+    }
+    status.textContent = '';
+    toast(`${fmt(payload.length)} 件を取り込みました`);
+    pendingXlsx = null;
+    document.getElementById('xlsx-preview').innerHTML =
+      `<p class="ok" style="margin-top:12px">${fmt(payload.length)} 件を取り込みました（要確認 ${fmt(stats.review)} 件、手で直したため上書きしなかった明細 ${fmt(skipped.length)} 件）。「照合」で、まとめ表と数字が合うか確かめられます。</p>`;
+    document.getElementById('xlsx-file').value = '';
+    await loadAll();
+  } catch (e) {
+    status.innerHTML = `<span class="bad">失敗しました: ${esc(e.message || e)}</span>`;
+    btn.disabled = false;
+  }
+}
+function renderImportHistory() {
+  document.getElementById('import-history').innerHTML = imports.length ? `<table>
+    <thead><tr><th>日時</th><th>種類</th><th>ファイル</th><th class="num">保存</th><th class="num">要確認</th><th class="num">上書きせず</th></tr></thead>
+    <tbody>${imports.map(i => `<tr><td>${esc(new Date(i.created_at).toLocaleString('ja-JP'))}</td><td>${i.kind === 'sheet_xlsx' ? '過去分 Excel' : 'MF CSV'}</td>
+      <td>${esc(i.filename || '')}</td><td class="num">${fmt(i.stats.written)}</td><td class="num">${fmt(i.stats.review)}</td><td class="num">${fmt(i.stats.skipped_edited)}</td></tr>`).join('')}</tbody></table>` : 'まだ取り込みはありません。';
+}
+
+/* ── 読み替えのやり直し ──
+   手で直した項目（category / status / review）がある明細は対象外。 */
+async function rerunRules() {
+  const out = document.getElementById('rerun-result');
+  const groups = new Map();
+  let considered = 0;
+  for (const t of txs) {
+    if (t.source === 'manual') continue;
+    const ef = t.edited_fields || [];
+    if (ef.includes('category') || ef.includes('status') || ef.includes('review')) continue;
+    considered++;
+    const r = KB.classify(t, rules, catIndex);
+    const patch = { category_id: r.category_id, status: r.status, exclude_reason: r.exclude_reason, needs_review: r.needs_review, review_reason: r.review_reason };
+    if (Object.keys(patch).every(k => (t[k] ?? null) === (patch[k] ?? null))) continue;
+    const key = JSON.stringify(patch);
+    if (!groups.has(key)) groups.set(key, { patch, ids: [] });
+    groups.get(key).ids.push(t.id);
+  }
+  let changed = 0;
+  out.textContent = '更新中…';
+  try {
+    for (const { patch, ids } of groups.values()) {
+      for (const part of chunk(ids, 200)) {
+        const { error } = await sb.from('kb_transactions').update(patch).in('id', part);
+        if (error) throw error;
+        changed += part.length;
+      }
+    }
+    out.textContent = `${fmt(considered)} 件を調べ、${fmt(changed)} 件を更新しました。`;
+    await loadAll();
+  } catch (e) {
+    out.innerHTML = `<span class="bad">失敗しました: ${esc(e.message || e)}</span>`;
+  }
+}
+
+/* ── 照合 ── */
+function renderCheck() {
+  const body = document.getElementById('check-body');
+  const summary = settings.data && settings.data.summary;
+  if (!summary) { body.innerHTML = '<p class="muted">まだまとめ表がありません。「取り込み」で Excel を取り込むと、ここで照合できます。</p>'; return; }
+  const totals = KB.monthlyTotals(txs, catById);
+  const rows = KB.compareWithSummary(totals, summary).filter(r => r.items.length);
+  const nBad = rows.filter(r => !r.ok).length;
+  body.innerHTML = `<div class="summary-line"><span>照合した月 <b>${rows.length}</b></span><span>一致 <b>${rows.length - nBad}</b></span><span>差あり <b class="${nBad ? 'bad' : ''}">${nBad}</b></span>
+      <span>まとめ表の取り込み元：${esc(settings.data.summary_file || '')}</span></div>` +
+    rows.map(r => {
+      const head = r.items.find(i => i.label.startsWith('支出 合計(その他含)'));
+      return `<details ${r.ok ? '' : ''}>
+        <summary><span class="m">${esc(r.month)}</span><span class="${r.ok ? 'ok' : 'bad'}">${r.ok ? '一致' : '差あり'}</span>
+          <span class="muted">支出合計（その他含）　まとめ表 ${head ? yen(head.sheet) : '-'}　アプリ ${head ? yen(head.app) : '-'}</span></summary>
+        <table><thead><tr><th>項目</th><th class="num">まとめ表</th><th class="num">アプリ</th><th class="num">差（アプリ − まとめ表）</th></tr></thead>
+        <tbody>${r.items.map(i => `<tr><td>${esc(i.label)}</td><td class="num">${fmt(i.sheet)}</td><td class="num">${fmt(i.app)}</td>
+          <td class="num ${i.diff ? 'bad' : 'muted'}">${i.diff ? (i.diff > 0 ? '+' : '') + fmt(i.diff) : '0'}</td></tr>`).join('')}</tbody></table>
+        <div style="margin:0 0 12px"><button class="ghost" onclick="filters.month='${r.month}'; filters.status='all'; showView('list')">この月の明細を開く</button></div>
+      </details>`;
+    }).join('');
+}
+
+/* ── カテゴリ・ルール（いまは見るだけ） ── */
+function describeRule(r) {
+  const c = r.conditions || {}, a = r.action || {};
+  const cond = [];
+  if (c.major) cond.push(`大項目が ${c.major.join('・')}`);
+  if (c.minor) cond.push(`中項目が ${c.minor.join('・')}`);
+  if (c.memo_any) cond.push(`メモに ${c.memo_any.join('・')} のどれか`);
+  if (c.content_any) cond.push(`内容に ${c.content_any.join('・')} のどれか`);
+  if (c.date_before) cond.push(`${c.date_before} より前`);
+  if (c.sign) cond.push(c.sign === 'income' ? '入金' : '出金');
+  const act = a.type === 'category' ? `→ ${a.major}／${a.minor}${a.review ? '（要確認）' : ''}`
+    : a.type === 'exclude' ? `→ 集計対象外（${KB.EXCLUDE_REASONS[a.reason] || a.reason}）`
+    : a.type === 'identity' ? '→ 元のカテゴリが新体系にあればそのまま'
+    : '→ 要確認';
+  return { cond: cond.join('、') || 'すべて', act };
+}
+function renderMaster() {
+  const used = new Map();
+  for (const t of txs) if (t.category_id) used.set(t.category_id, (used.get(t.category_id) || 0) + 1);
+  document.getElementById('cat-table').innerHTML = `<table>
+    <thead><tr><th>種類</th><th>大項目</th><th>中項目</th><th>説明</th><th>まとめ表の区分</th><th class="num">件数</th></tr></thead>
+    <tbody>${categories.map(c => `<tr><td>${c.kind === 'income' ? '収入' : '支出'}</td><td>${esc(c.major)}</td><td>${esc(c.minor)}</td>
+      <td class="muted">${esc(c.description)}</td><td class="muted">${esc(c.summary_group)}</td><td class="num">${fmt(used.get(c.id) || 0)}</td></tr>`).join('')}</tbody></table>`;
+  document.getElementById('rule-table').innerHTML = `<table>
+    <thead><tr><th class="num">順</th><th>名前</th><th>条件</th><th>処理</th></tr></thead>
+    <tbody>${rules.map((r, i) => { const d = describeRule(r); return `<tr><td class="num">${i + 1}</td><td>${esc(r.name)}</td><td class="muted">${esc(d.cond)}</td><td>${esc(d.act)}</td></tr>`; }).join('')}</tbody></table>`;
+}
+
+/* ── 起動 ── */
+(async () => {
+  const { data } = await sb.auth.getSession();
+  if (data.session) enterApp(data.session.user);
+})();
+</script>
+</body>
+</html>
