@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="kb-core.js?v=2"></script>
+<script src="kb-core.js?v=3"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /* 色と文字はメモアプリと同じ */
@@ -436,10 +436,11 @@ function renderList() {
     const c = catById.get(t.category_id);
     const raw = t.raw || {};
     const orig = `${raw.大項目 || ''}／${raw.中項目 || ''}`;
-    const changed = c && orig !== catLabel(c);
+    const changed = c && orig !== catLabel(c) && !KB.isFill(t);
     const state = [];
     if (t.status === 'excluded') state.push(`<span class="tag">${esc(KB.EXCLUDE_REASONS[t.exclude_reason] || '対象外')}</span>`);
     if (t.needs_review) state.push(`<span class="tag amber" title="${esc(t.review_reason || '')}">要確認</span>`);
+    if (KB.isFill(t)) state.push(`<span class="tag amber">補完</span>`);
     if ((t.edited_fields || []).length) state.push(`<span class="tag" title="手で直した項目：${esc(t.edited_fields.join(', '))}">修正済</span>`);
     return `<tr class="${t.status === 'excluded' ? 'excluded' : ''} ${t.needs_review ? 'review' : ''}">
       <td><input type="checkbox" data-id="${t.id}" ${selected.has(t.id) ? 'checked' : ''} onchange="toggleOne('${t.id}', this.checked)"></td>
@@ -682,28 +683,78 @@ async function rerunRules(quiet = false) {
   }
 }
 
-/* ── 照合 ── */
+/* ── 照合 ──
+   「まとめ表の数え方」（元のカテゴリ名で足す）で数えた額とまとめ表を比べ、取り込みが正しいかを見る。
+   アプリ自身の集計（読み替え・口座間移動の除外のあと）は別の数字なので、参考として並べる。 */
 function renderCheck() {
   const body = document.getElementById('check-body');
   const summary = settings.data && settings.data.summary;
   if (!summary) { body.innerHTML = '<p class="muted">まだまとめ表がありません。「取り込み」で Excel を取り込むと、ここで照合できます。</p>'; return; }
-  const totals = KB.monthlyTotals(txs, catById);
-  const rows = KB.compareWithSummary(totals, summary).filter(r => r.items.length);
+  const rows = KB.compareWithSummary(txs, catById, summary).filter(r => r.items.length);
   const nBad = rows.filter(r => !r.ok).length;
-  body.innerHTML = `<div class="summary-line"><span>照合した月 <b>${rows.length}</b></span><span>一致 <b>${rows.length - nBad}</b></span><span>差あり <b class="${nBad ? 'bad' : ''}">${nBad}</b></span>
+  const plan = KB.planFill(txs, summary, catIndex, categories);
+  const fills = txs.filter(KB.isFill);
+  const planKey = p => `${p.mf_id}|${p.amount}`;
+  const current = new Set(fills.map(t => `${t.mf_id}|${t.amount}`));
+  const upToDate = plan.length === fills.length && plan.every(p => current.has(planKey(p)));
+  const fillBox = (plan.length || fills.length) ? `
+    <div class="card" style="background:var(--amberbg)">
+      <h3 style="margin-top:0">まとめ表との差の補完</h3>
+      <p class="muted">月別シートに行がないのにまとめ表には入っている支出（奨学金・生命保険など）を、差額の行として足します。
+        補完した行は明細に「補完」と表示され、いつでも作り直せます。</p>
+      <p class="muted">補完済み ${fills.length} 件 ／ 必要な補完 ${plan.length} 件（合計 ${yen(plan.reduce((x, p) => x + p.amount, 0))}）
+        ${upToDate ? '<span class="ok">　最新です</span>' : ''}</p>
+      ${upToDate ? '' : `<details><summary class="warn">補完する内容を見る（${plan.length} 件）</summary>
+        <table><thead><tr><th>月</th><th>まとめ表の行</th><th>カテゴリ</th><th class="num">金額</th></tr></thead>
+        <tbody>${plan.map(p => `<tr><td>${esc(p.month)}</td><td>${esc(p.label)}</td><td>${esc(catLabel(catById.get(p.category_id)))}</td><td class="num">${yen(p.amount)}</td></tr>`).join('')}</tbody></table></details>
+        <div style="margin-top:10px"><button class="primary" id="fill-go" onclick="commitFill()">この内容で補完する</button> <span class="muted" id="fill-status"></span></div>`}
+    </div>` : '';
+  body.innerHTML = fillBox + `<div class="summary-line"><span>照合した月 <b>${rows.length}</b></span><span>一致 <b class="${nBad ? '' : 'ok'}">${rows.length - nBad}</b></span><span>差あり <b class="${nBad ? 'bad' : ''}">${nBad}</b></span>
       <span>まとめ表の取り込み元：${esc(settings.data.summary_file || '')}</span></div>` +
     rows.map(r => {
-      const head = r.items.find(i => i.label.startsWith('支出 合計(その他含)'));
-      return `<details ${r.ok ? '' : ''}>
+      const appDiff = r.appExpense - (r.sheetExpense || 0);
+      return `<details>
         <summary><span class="m">${esc(r.month)}</span><span class="${r.ok ? 'ok' : 'bad'}">${r.ok ? '一致' : '差あり'}</span>
-          <span class="muted">支出合計（その他含）　まとめ表 ${head ? yen(head.sheet) : '-'}　アプリ ${head ? yen(head.app) : '-'}</span></summary>
-        <table><thead><tr><th>項目</th><th class="num">まとめ表</th><th class="num">アプリ</th><th class="num">差（アプリ − まとめ表）</th></tr></thead>
+          <span class="muted">支出合計 ${yen(r.sheetExpense || 0)}　／　アプリの集計 ${yen(r.appExpense)}${appDiff ? `（${appDiff > 0 ? '+' : ''}${fmt(appDiff)}：読み替え・除外による）` : ''}</span></summary>
+        <p class="muted" style="margin:0 0 6px">まとめ表と同じ数え方（${r.month >= '2601' ? '元の中項目' : '元の大項目'}で足す）で数えた額との比較です。${r.month >= '2601' ? '' : '2025年以前は行ごとの値が合計と食い違うことがあるので、給与と合計だけで判定します。'}</p>
+        <table><thead><tr><th>項目</th><th class="num">まとめ表</th><th class="num">同じ数え方</th><th class="num">差</th></tr></thead>
         <tbody>${r.items.map(i => `<tr><td>${esc(i.label)}</td><td class="num">${fmt(i.sheet)}</td><td class="num">${fmt(i.app)}</td>
-          <td class="num ${i.diff ? 'bad' : 'muted'}">${i.diff ? (i.diff > 0 ? '+' : '') + fmt(i.diff) : '0'}</td></tr>`).join('')}</tbody></table>
+          <td class="num ${i.diff ? (r.month >= '2601' || i.label === '給与' || i.label.startsWith('支出') ? 'bad' : 'muted') : 'muted'}">${i.diff ? (i.diff > 0 ? '+' : '') + fmt(i.diff) : '0'}</td></tr>`).join('')}</tbody></table>
         ${explainMonth(r.month)}
         <div style="margin:0 0 12px"><button class="ghost" onclick="filters.month='${r.month}'; filters.status='all'; showView('list')">この月の明細を開く</button></div>
       </details>`;
     }).join('');
+}
+
+/* 補完行を作り直す：いまの計画どおりに upsert し、計画にない古い補完行は消す。 */
+async function commitFill() {
+  const summary = settings.data && settings.data.summary;
+  const plan = KB.planFill(txs, summary, catIndex, categories);
+  const btn = document.getElementById('fill-go'); if (btn) btn.disabled = true;
+  const st = document.getElementById('fill-status');
+  try {
+    st.textContent = '保存中…';
+    const payload = plan.map(p => ({
+      user_id: uid, mf_id: p.mf_id, source: 'manual', raw: p.raw, date: p.date, content: p.content, amount: p.amount,
+      account: p.account, memo: p.memo, category_id: p.category_id, status: 'active', exclude_reason: null,
+      needs_review: false, review_reason: null,
+    }));
+    for (const part of chunk(payload, 500)) {
+      const { error } = await sb.from('kb_transactions').upsert(part, { onConflict: 'user_id,mf_id' });
+      if (error) throw error;
+    }
+    const keep = new Set(plan.map(p => p.mf_id));
+    const stale = txs.filter(t => KB.isFill(t) && !keep.has(t.mf_id)).map(t => t.id);
+    for (const part of chunk(stale, 200)) {
+      const { error } = await sb.from('kb_transactions').delete().in('id', part);
+      if (error) throw error;
+    }
+    toast(`${plan.length} 件を補完しました${stale.length ? `（古い補完 ${stale.length} 件を削除）` : ''}`);
+    await loadAll();
+  } catch (e) {
+    st.innerHTML = `<span class="bad">失敗しました: ${esc(e.message || e)}</span>`;
+    if (btn) btn.disabled = false;
+  }
 }
 
 /* 差の手がかり：その月で、元のカテゴリから読み替えた行と、集計から外した行をまとめて出す。
@@ -711,7 +762,7 @@ function renderCheck() {
 function explainMonth(m) {
   const groups = new Map();
   for (const t of txs) {
-    if (KB.yymmOf(t.date) !== m) continue;
+    if (KB.yymmOf(t.date) !== m || KB.isFill(t)) continue;
     const raw = t.raw || {};
     const from = `${raw.大項目 || ''}／${raw.中項目 || ''}`;
     const c = catById.get(t.category_id);

@@ -243,7 +243,7 @@
     head.forEach((c, i) => { if (/^\d{4}$/.test(c)) months.push([c, i]); });
     const sectionCol = colOld > 0 ? colOld - 1 : 2;
     const out = {};
-    for (const [m] of months) out[m] = { 収入: {}, 支出: {} };
+    for (const [m] of months) out[m] = { 収入: {}, 支出: {}, 旧支出: {} };
     let section = null;
     for (let r = codeRow + 1; r < grid.length; r++) {
       const line = grid[r];
@@ -252,10 +252,14 @@
       else if (sec) section = null; // 「割合」などの区画に入ったら終わり
       if (!section) continue;
       const label = (colNew >= 0 && line[colNew]) || (colOld >= 0 && line[colOld]) || '';
-      if (!label) continue;
+      const oldLabel = colOld >= 0 ? line[colOld] : '';
+      if (!label && !oldLabel) continue;
       for (const [m, i] of months) {
         const v = parseAmount(line[i]);
-        if (v != null) out[m][section][label] = v;
+        if (v == null) continue;
+        if (label) out[m][section][label] = v;
+        // 2025年以前の列は「～2025」列の区分（＝元の大項目）で数えた値なので、その名前でも持っておく
+        if (section === '支出' && oldLabel) out[m].旧支出[oldLabel] = v;
       }
     }
     return out;
@@ -353,35 +357,140 @@
     return out;
   }
 
-  /* 照合：アプリの集計とまとめ表を並べる。2026年以降はカテゴリ別も、それより前は合計だけ。 */
-  function compareWithSummary(totals, summary) {
+  /* ── まとめ表の数え方を再現する ──
+     「毎月収支まとめ」は、月別シートの行を元のカテゴリ名で足している（集計対象外の印は見ない）。
+     - 2026年以降（2601〜）：元の「中項目」が、まとめ表の行名（2026～ 列）と同じ行を足す
+     - 2025年以前：元の「大項目」が、まとめ表の行名（～2025 列）と同じ行を足す
+     これで足した額がまとめ表と一致すれば、取り込みは正しい。アプリ自身の集計は、
+     読み替え（夜ご飯→食費 など）と口座間移動の除外をするので、まとめ表とは別の数字になる。 */
+  const NEW_ERA = '2601';
+  function isTotalLabel(l) { return l.startsWith('合計'); }
+  /* 前の版で取り込んだまとめ表には「～2025」列の名前（旧支出）がない。行の対応は決まっているので、
+     2026～ 列の名前から作り直す。 */
+  const NEW_TO_OLD_LABEL = {
+    '食費': '食費', '趣味・娯楽': '趣味・娯楽', 'インプット': '教養・教育', '電車': '交通費', '通信費': '通信費',
+    '住宅': '住宅', 'インフラ': '水道・光熱費', '生命保険': '税・社会保障', '奨学金返済': 'その他固定費', '立替払い': 'その他',
+  };
+  function oldLabels(sm) {
+    if (sm.旧支出 && Object.keys(sm.旧支出).length) return sm.旧支出;
+    const o = {};
+    for (const [n, l] of Object.entries(NEW_TO_OLD_LABEL)) if (sm.支出[n] != null) o[l] = sm.支出[n];
+    return o;
+  }
+  function summaryLabels(sm, m) {
+    const src = m >= NEW_ERA ? sm.支出 : oldLabels(sm);
+    return Object.keys(src).filter(l => !isTotalLabel(l));
+  }
+  function summaryStyleTotals(transactions, summary) {
+    const out = {};
+    for (const m of Object.keys(summary || {})) {
+      out[m] = { total: 0, byLabel: {} };
+      for (const l of summaryLabels(summary[m], m)) out[m].byLabel[l] = 0;
+    }
+    for (const t of transactions) {
+      const m = yymmOf(t.date);
+      const o = out[m];
+      if (!o) continue;
+      const raw = t.raw || {};
+      const key = m >= NEW_ERA ? norm(raw.中項目) : norm(raw.大項目);
+      if (!(key in o.byLabel)) continue;
+      o.byLabel[key] -= t.amount;
+      o.total -= t.amount;
+    }
+    return out;
+  }
+
+  /* 照合：月ごとに「まとめ表の数え方で数えた額」とまとめ表を比べる（＝取り込みの確認）。
+     あわせてアプリ自身の集計（読み替え・除外のあと）も返す。 */
+  function compareWithSummary(transactions, categoriesById, summary) {
+    const style = summaryStyleTotals(transactions, summary);
+    const app = monthlyTotals(transactions, categoriesById);
     const rows = [];
-    const months = Object.keys(summary || {}).sort().reverse();
-    for (const m of months) {
-      const s = summary[m], a = totals[m] || { income: {}, expense: {}, incomeTotal: 0, expenseTotal: 0, expenseCore: 0 };
+    for (const m of Object.keys(summary || {}).sort().reverse()) {
+      const s = summary[m], st = style[m];
+      const a = app[m] || { income: {}, expense: {}, incomeTotal: 0, expenseTotal: 0, expenseCore: 0 };
       const items = [];
-      const push = (label, sheetVal, appVal) => {
-        if (sheetVal == null) return;
-        items.push({ label, sheet: sheetVal, app: appVal || 0, diff: (appVal || 0) - sheetVal });
-      };
+      const push = (label, sheetVal, v) => { if (sheetVal != null) items.push({ label, sheet: sheetVal, app: v || 0, diff: (v || 0) - sheetVal }); };
       push('給与', s.収入['給与'], a.income['給与']);
-      push('収入 合計', s.収入['合計'], a.incomeTotal);
-      push('支出 合計(その他含)', s.支出['合計(その他含)'], a.expenseTotal);
-      if (m >= '2601') {
-        push('支出 合計(その他不含)', s.支出['合計(その他不含)'], a.expenseCore);
-        for (const [label, v] of Object.entries(s.支出)) {
-          if (label.startsWith('合計') || label === '趣味・娯楽') continue;
-          push(label, v, a.expense[label]);
-        }
-      }
-      rows.push({ month: m, items, ok: items.every(i => i.diff === 0) });
+      push('支出 合計(その他含)', s.支出['合計(その他含)'], st.total);
+      const src = m >= NEW_ERA ? s.支出 : oldLabels(s);
+      // 2025年以前の行の値は、合計と食い違うことがある（手入力の調整）ので、合計だけで判定する
+      for (const l of summaryLabels(s, m)) push(l, src[l], st.byLabel[l]);
+      const judged = m >= NEW_ERA ? items : items.slice(0, 2);
+      rows.push({
+        month: m, items, ok: judged.every(i => i.diff === 0),
+        appExpense: a.expenseTotal, sheetExpense: s.支出['合計(その他含)'],
+      });
     }
     return rows;
+  }
+
+  /* ── まとめ表との差を補完する行を作る ──
+     まとめ表の合計の方が多い月だけ、差額ぶんの行を作る（月別シートに行がない支出。奨学金など）。
+     差額は、まとめ表の行のうち足りない行に、決まった順で割り当て、残りは「その他」にする。
+     補完の行は元の大項目・中項目にまとめ表の行名を入れるので、まとめ表の数え方でも数えられる。
+     既存の補完行（source=manual, raw.補完）は計算から外し、作り直す。 */
+  const FILL_ORDER_NEW = ['生命保険', '奨学金返済', '通信費', '住宅', 'インフラ'];
+  const FILL_ORDER_OLD = ['税・社会保障', 'その他固定費', '通信費', '住宅', '水道・光熱費'];
+  const OLD_LABEL_TO_CAT = {
+    '食費': ['食費', '食費'], '趣味・娯楽': ['交際費', '交際費'], '教養・教育': ['教養・教育', 'インプット'],
+    '交通費': ['交通費', 'その他交通費'], '通信費': ['通信費', '通信費'], '住宅': ['住宅', '住宅'],
+    '水道・光熱費': ['水道・光熱費', 'インフラ'], '税・社会保障': ['税・社会保障', '生命保険'],
+    'その他固定費': ['その他', '奨学金返済'], 'その他': ['その他', 'その他'],
+  };
+  function isFill(t) { return t.source === 'manual' && t.raw && t.raw.補完; }
+  function lastDay(m) {
+    const y = 2000 + Number(m.slice(0, 2)), mo = Number(m.slice(2));
+    const d = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+  function planFill(transactions, summary, catIndex, categories) {
+    const base = transactions.filter(t => !isFill(t));
+    const style = summaryStyleTotals(base, summary);
+    const plan = [];
+    for (const m of Object.keys(summary || {}).sort()) {
+      const s = summary[m], st = style[m];
+      const sheetTotal = s.支出['合計(その他含)'];
+      if (sheetTotal == null) continue;
+      let gap = sheetTotal - st.total;
+      if (gap <= 0) continue;
+      const newEra = m >= NEW_ERA;
+      const src = newEra ? s.支出 : oldLabels(s);
+      const order = newEra ? FILL_ORDER_NEW : FILL_ORDER_OLD;
+      const labels = summaryLabels(s, m);
+      const deficits = labels
+        .map(l => ({ l, d: (src[l] || 0) - (st.byLabel[l] || 0) }))
+        .filter(x => x.d > 0)
+        .sort((x, y) => {
+          const ix = order.indexOf(x.l), iy = order.indexOf(y.l);
+          return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy) || y.d - x.d;
+        });
+      const parts = [];
+      for (const { l, d } of deficits) {
+        if (gap <= 0) break;
+        const v = Math.min(d, gap);
+        parts.push([l, v]); gap -= v;
+      }
+      if (gap > 0) parts.push([newEra ? 'その他' : 'その他', gap]);
+      for (const [label, v] of parts) {
+        const [major, minor] = newEra
+          ? (categories.find(c => c.kind === 'expense' && c.minor === label) ? [categories.find(c => c.kind === 'expense' && c.minor === label).major, label] : ['その他', 'その他'])
+          : (OLD_LABEL_TO_CAT[label] || ['その他', 'その他']);
+        const cat = catIndex.get(catKey(major, minor)) || catIndex.get(catKey('その他', 'その他'));
+        plan.push({
+          mf_id: `fill:${m}:${label}`, month: m, label, amount: -v,
+          date: lastDay(m), content: `まとめ表から補完（${label}）`, account: '', memo: 'まとめ表との差を補完',
+          category_id: cat ? cat.id : null,
+          raw: newEra ? { 補完: true, シート: m, 大項目: major, 中項目: label } : { 補完: true, シート: m, 大項目: label, 中項目: '' },
+        });
+      }
+    }
+    return plan;
   }
 
   return {
     DEFAULT_CATEGORIES, DEFAULT_RULES, EXCLUDE_REASONS,
     parseAmount, parseDate, parseMonthlySheets, parseSummarySheet,
-    classify, buildCatIndex, catKey, monthlyTotals, compareWithSummary, yymmOf,
+    classify, buildCatIndex, catKey, monthlyTotals, compareWithSummary, summaryStyleTotals, planFill, isFill, yymmOf,
   };
 });
