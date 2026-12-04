@@ -136,6 +136,9 @@ tr.clickable { cursor: pointer; }
 .ed-form input:not([type=checkbox]), .ed-form select { padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 14px; color: var(--text); }
 .ed-form input:focus, .ed-form select:focus { outline: 2px solid var(--s1); outline-offset: -1px; background: var(--surface); }
 .ed-amount { display: flex; gap: 6px; align-items: center; }
+.cat-pick { display: inline-flex; gap: 6px; }
+.ed-form .cat-pick { display: flex; }
+.ed-form .cat-pick select { flex: 1; min-width: 0; }
 .ed-amount input { flex: 1; font-family: var(--mono); text-align: right; }
 .ed-actions { display: flex; gap: 10px; align-items: center; margin-top: 16px; }
 .ghost.bad { color: var(--red); }
@@ -286,7 +289,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
       <div class="summary-line" id="list-summary"></div>
       <div id="bulkbar">
         <span id="bulk-count"></span>
-        <select id="bulk-cat"></select>
+        <span id="bulk-cat-wrap"></span>
         <button class="ghost" onclick="bulkSetCategory()">カテゴリを変更</button>
         <button class="ghost" onclick="bulkResolve()">確認済みにする</button>
         <button class="ghost" onclick="bulkStatus('excluded')">集計から外す</button>
@@ -814,7 +817,7 @@ function refreshFilterOptions() {
   const catOpts = categories.map(c => `<option value="${c.id}">${esc(catLabel(c))}</option>`).join('');
   document.getElementById('f-cat').innerHTML = `<option value="">カテゴリ：すべて</option><option value="none">カテゴリ：未設定</option>` + catOpts;
   document.getElementById('f-cat').value = filters.cat;
-  document.getElementById('bulk-cat').innerHTML = catOpts;
+  document.getElementById('bulk-cat-wrap').innerHTML = catPicker('bulk-cat', (categories.find(c => c.kind === 'expense') || {}).id);
 }
 function setFilter(k, v) {
   filters[k] = v;
@@ -875,6 +878,34 @@ function renderList() {
   updateBulkbar();
 }
 
+/* ── カテゴリの選び方：大項目 → 中項目 の2段 ──
+   catPicker(prefix, 選んでおくカテゴリID, 未設定を選べるか, 無効にするか) で2つのプルダウンを作り、
+   catPickerValue(prefix) で選ばれたカテゴリIDを返す。 */
+function catMajors() { return [...new Set(categories.map(c => c.major))]; }
+function catPicker(prefix, selectedId, allowNone = false, disabled = false) {
+  const cur = categories.find(c => c.id === selectedId);
+  const major = cur ? cur.major : (allowNone ? '' : (categories[0] || {}).major);
+  return `<span class="cat-pick">
+    <select id="${prefix}-major" onchange="syncCatMinor('${prefix}')" ${disabled ? 'disabled' : ''}>
+      ${allowNone ? `<option value="" ${major === '' ? 'selected' : ''}>（未設定）</option>` : ''}
+      ${catMajors().map(m => `<option value="${esc(m)}" ${m === major ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+    </select>
+    <select id="${prefix}" ${disabled ? 'disabled' : ''}>${catMinorOptions(major, cur && cur.id)}</select>
+  </span>`;
+}
+function catMinorOptions(major, selectedId) {
+  if (!major) return '<option value="">—</option>';
+  return categories.filter(c => c.major === major).map(c => `<option value="${c.id}" ${c.id === selectedId ? 'selected' : ''}>${esc(c.minor)}</option>`).join('');
+}
+function syncCatMinor(prefix) {
+  const major = document.getElementById(prefix + '-major').value;
+  const minor = document.getElementById(prefix);
+  minor.innerHTML = catMinorOptions(major);
+  minor.disabled = !major;
+  minor.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function catPickerValue(prefix) { return document.getElementById(prefix).value || null; }
+
 /* ── 明細の編集・追加 ──
    一覧の行をクリックすると右に編集パネルを開く。直した項目は edited_fields に記録し、
    CSV を取り込み直しても上書きしない。「明細を追加」は現金払いなどを手で足す（source=manual）。 */
@@ -888,7 +919,6 @@ function openEditor(id) {
   const raw = v.raw || {};
   const fromImport = t && t.source !== 'manual';
   const accounts = [...new Set(txs.map(x => x.account).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
-  const catOpts = `<option value="">（未設定）</option>` + categories.map(c => `<option value="${c.id}" ${c.id === v.category_id ? 'selected' : ''}>${esc(catLabel(c))}</option>`).join('');
   const ef = v.edited_fields || [];
   const mark = f => ef.includes(f) ? ' <span class="tag">修正済</span>' : '';
   document.getElementById('editor').innerHTML = `
@@ -905,7 +935,7 @@ function openEditor(id) {
         </div>
       </label>
       <label>口座${mark('account')}<input id="ed-account" list="ed-accounts" value="${esc(v.account)}"><datalist id="ed-accounts">${accounts.map(a => `<option value="${esc(a)}">`).join('')}</datalist></label>
-      <label>カテゴリ${mark('category')}<select id="ed-cat">${catOpts}</select></label>
+      <label>カテゴリ${mark('category')}${catPicker('ed-cat', v.category_id, true)}</label>
       <label>メモ${mark('memo')}<input id="ed-memo" value="${esc(v.memo)}" ${t && t.memo_checked === false ? `placeholder="提案：${esc(memoSuggestion(t).memo || '')}"` : ''}></label>
       <label>集計${mark('status')}
         <select id="ed-status"><option value="active" ${v.status === 'active' ? 'selected' : ''}>集計対象</option><option value="excluded" ${v.status === 'excluded' ? 'selected' : ''}>集計対象外</option></select>
@@ -938,6 +968,8 @@ function openEditor(id) {
       </tbody></table>
       ${ef.length ? `<button class="ghost" style="margin-top:8px" onclick="revertEditing()">取り込んだときの値に戻す（カテゴリも自動に戻す）</button>` : ''}` : ''}
   `;
+  // カテゴリを選び直したら、要確認は済んだものとして印を外しておく（戻すこともできる）
+  document.getElementById('ed-cat').addEventListener('change', () => { const r = document.getElementById('ed-review'); if (r) r.checked = false; });
   document.getElementById('editor').classList.add('show');
   document.getElementById('editor-back').classList.add('show');
   const f = document.getElementById(t ? 'ed-amount' : 'ed-content'); f.focus(); if (t) f.select();
@@ -965,7 +997,7 @@ function readEditor() {
     content: document.getElementById('ed-content').value.trim(),
     amount: Number.isFinite(n) ? Math.round(Math.abs(n)) * Number(document.getElementById('ed-sign').value) : NaN,
     account: document.getElementById('ed-account').value.trim(),
-    category_id: document.getElementById('ed-cat').value || null,
+    category_id: catPickerValue('ed-cat'),
     memo: document.getElementById('ed-memo').value.trim(),
     status: document.getElementById('ed-status').value,
     review: document.getElementById('ed-review') ? document.getElementById('ed-review').checked : null,
@@ -1248,7 +1280,8 @@ async function applyPatch(ids, patch, fieldsTouched) {
   }
 }
 async function bulkSetCategory() {
-  const catId = document.getElementById('bulk-cat').value;
+  const catId = catPickerValue('bulk-cat');
+  if (!catId) return;
   const ids = [...selected];
   await applyPatch(ids, { category_id: catId, needs_review: false, review_reason: null }, ['category', 'review']);
   toast(`${ids.length} 件のカテゴリを「${catLabel(catById.get(catId))}」にしました`);
@@ -1789,7 +1822,6 @@ function openRuleEditor(id, prefill) {
   editing = null;
   const c = base.conditions || {}, a = base.action || {};
   const isDefault = r && r.purpose !== 'import';
-  const catOpts = categories.map(x => `<option value="${x.id}" ${a.type === 'category' && x.major === a.major && x.minor === a.minor ? 'selected' : ''}>${esc(catLabel(x))}</option>`).join('');
   document.getElementById('editor').innerHTML = `
     <div class="ed-head"><h2>${r ? 'ルールの編集' : 'ルールを追加'}</h2><button class="ghost" onclick="closeEditor()">閉じる</button></div>
     ${isDefault ? '<p class="muted">最初から入っているルールです。条件や処理は変えられませんが、無効にはできます。</p>' : ''}
@@ -1813,7 +1845,7 @@ function openRuleEditor(id, prefill) {
           ${a.type === 'identity' ? '<option value="identity" selected>元のカテゴリをそのまま使う</option>' : ''}
         </select>
       </label>
-      <label id="ru-cat-wrap">カテゴリ<select id="ru-cat" ${isDefault ? 'disabled' : ''}>${catOpts}</select></label>
+      <label id="ru-cat-wrap">カテゴリ${catPicker('ru-cat', (categories.find(x => a.type === 'category' && x.major === a.major && x.minor === a.minor) || {}).id, false, isDefault)}</label>
       <label>優先度（小さいほど先に調べます。最初からのルールは 10 以上）<input id="ru-priority" type="number" value="${base.priority}" ${isDefault ? 'disabled' : ''}></label>
       <label class="check"><input type="checkbox" id="ru-enabled" ${base.enabled !== false ? 'checked' : ''}> 有効</label>
     </div>
@@ -1844,7 +1876,7 @@ function readRuleForm() {
   const sign = document.getElementById('ru-sign').value; if (sign) cond.sign = sign;
   const type = document.getElementById('ru-type').value;
   let action = { type };
-  if (type === 'category') { const c = catById.get(document.getElementById('ru-cat').value); action = { type, major: c.major, minor: c.minor }; }
+  if (type === 'category') { const c = catById.get(catPickerValue('ru-cat')); action = { type, major: c.major, minor: c.minor }; }
   if (type === 'exclude') action.reason = 'manual';
   document.getElementById('ru-cat-wrap').style.display = type === 'category' ? '' : 'none';
   return {
