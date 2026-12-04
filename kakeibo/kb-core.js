@@ -330,6 +330,67 @@
     return out;
   }
 
+  /* ── 立替精算 ──
+     立替払い（その他／立替払い の出金）と、戻ってきたお金（収入／その他立替分 の入金）を
+     「精算」にまとめる。まとめていないものが未精算。 */
+  function tatekaeKind(t, categoriesById) {
+    if (t.status !== 'active') return null;
+    const c = t.category_id ? categoriesById.get(t.category_id) : null;
+    if (!c) return null;
+    if (c.minor === '立替払い' && t.amount < 0) return 'out';
+    if (c.minor === 'その他立替分' && t.amount > 0) return 'back';
+    return null;
+  }
+  function tatekaeLists(transactions, categoriesById) {
+    const outs = [], backs = [];
+    for (const t of transactions) {
+      if (t.settlement_id) continue;
+      const k = tatekaeKind(t, categoriesById);
+      if (k === 'out') outs.push(t); else if (k === 'back') backs.push(t);
+    }
+    const byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+    return { outs: outs.sort(byDate), backs: backs.sort(byDate) };
+  }
+  function daysBetween(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000); }
+  /* 戻り1件ごとに、合計がちょうど同じになる立替払いの組み合わせを探す。
+     対象は戻りの日付の180日前〜7日後の立替払い（近い順に最大18件）。件数の少ない組み合わせを優先。 */
+  function suggestSettlements(outs, backs, { before = 180, after = 7, maxCands = 18 } = {}) {
+    const used = new Set(), out = [];
+    for (const b of backs) {
+      const target = b.amount;
+      const cands = outs.filter(o => !used.has(o.id) && daysBetween(o.date, b.date) <= before && daysBetween(b.date, o.date) <= after)
+        .sort((x, y) => Math.abs(daysBetween(x.date, b.date)) - Math.abs(daysBetween(y.date, b.date)))
+        .slice(0, maxCands)
+        .map(o => ({ o, v: -o.amount }))
+        .sort((x, y) => y.v - x.v);
+      let best = null;
+      const pick = [];
+      const rest = []; // rest[i] = i 以降の合計（枝刈り用）
+      for (let i = cands.length - 1, acc = 0; i >= 0; i--) { acc += cands[i].v; rest[i] = acc; }
+      (function dfs(i, sum) {
+        if (sum === target) { if (!best || pick.length < best.length) best = pick.slice(); return; }
+        if (i >= cands.length || sum > target || sum + rest[i] < target) return;
+        if (best && pick.length + 1 >= best.length) return;
+        pick.push(cands[i]); dfs(i + 1, sum + cands[i].v); pick.pop();
+        dfs(i + 1, sum);
+      })(0, 0);
+      if (best) {
+        best.forEach(x => used.add(x.o.id));
+        out.push({ back: b, outs: best.map(x => x.o).sort((x, y) => x.date < y.date ? -1 : 1) });
+      }
+    }
+    return out;
+  }
+  function settlementTotals(rows, categoriesById) {
+    let out = 0, back = 0;
+    for (const t of rows) {
+      const k = tatekaeKind(t, categoriesById);
+      if (k === 'out') out += -t.amount; else if (k === 'back') back += t.amount;
+      else if (t.amount < 0) out += -t.amount; else back += t.amount;
+    }
+    return { out, back, diff: back - out };
+  }
+
   /* ── CSV の取り込み計画 ──
      既にある明細とは ID（mf_id）で突き合わせる。
      ・新しい行：ルールでカテゴリを付けて足す。スプレッドシートから取り込んだ月に新しく出てきた行は、
@@ -717,6 +778,7 @@
     classify, buildCatIndex, catKey, monthlyTotals, compareWithSummary, summaryStyleTotals, planFill, isFill, yymmOf,
     decodeCsvBytes, parseCsv, parseMfCsvFiles, planCsvImport, REVIEW_MISSING_IN_CSV,
     contentKey, buildMemoIndex, suggestMemo,
+    tatekaeKind, tatekaeLists, suggestSettlements, settlementTotals,
     VIZ_GROUPS, vizGroupOf, monthRange, dashboardData,
   };
 });

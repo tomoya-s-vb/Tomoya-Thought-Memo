@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="kb-core.js?v=7"></script>
+<script src="kb-core.js?v=8"></script>
 <script src="kb-charts.js?v=1"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -142,6 +142,20 @@ tr.clickable { cursor: pointer; }
 .ed-raw th { width: 70px; }
 .ed-raw td, .ed-raw th { padding: 4px 6px; font-size: 12px; }
 
+/* 立替精算 */
+.settle-pair { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; border-top: 1px solid var(--border); padding: 8px 0; }
+.settle-pair table { flex: 1; }
+.settle-pair td { border: none; padding: 3px 8px; }
+.settle-pair tr:first-child td { font-weight: 500; }
+#settle-bar { display: none; position: sticky; top: 52px; z-index: 5; background: var(--amberbg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+#settle-bar.show { display: flex; }
+#settle-bar b { font-family: var(--mono); font-weight: 400; }
+#settle-bar input { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); width: 240px; }
+.settle-before { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.settle-before input { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.ed-split { margin-top: 14px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.ed-split summary { cursor: pointer; font-size: 13px; color: var(--text2); }
+
 /* メモ確認 */
 .memo-table td { vertical-align: middle; }
 .memo-line { display: flex; align-items: center; gap: 8px; }
@@ -216,6 +230,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
       <button data-view="list" onclick="showView('list')">明細</button>
       <button data-view="review" onclick="showView('review')">要確認<span class="badge" id="review-badge" hidden></span></button>
       <button data-view="memo" onclick="showView('memo')">メモ確認<span class="badge" id="memo-badge" hidden></span></button>
+      <button data-view="settle" onclick="showView('settle')">立替精算</button>
       <button data-view="import" onclick="showView('import')">取り込み</button>
       <button data-view="check" onclick="showView('check')">照合</button>
       <button data-view="master" onclick="showView('master')">カテゴリ・ルール</button>
@@ -308,6 +323,33 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
           <thead><tr><th>日付</th><th>内容</th><th class="num">金額</th><th>口座</th><th>カテゴリ</th><th>メモ（提案）</th><th></th></tr></thead>
           <tbody id="memo-body"></tbody>
         </table>
+      </div>
+    </section>
+
+    <section class="view" id="view-settle">
+      <div class="kpis" id="settle-summary"></div>
+      <div class="card" id="settle-suggest"></div>
+      <div class="card">
+        <div class="card-head"><h2>手で選んで精算する</h2><span class="muted">立替払いと、それに対する戻りを選んでまとめます。合計が合わなくてもまとめられます（差は記録します）。</span></div>
+        <div id="settle-bar">
+          <span id="settle-bar-text"></span>
+          <input id="settle-title" placeholder="精算の名前（空なら戻りのメモ）">
+          <button class="primary" onclick="settleSelected()">選んだ明細で精算</button>
+          <button class="ghost" onclick="settleSel.clear(); renderSettle()">選択を解除</button>
+        </div>
+        <div class="grid2">
+          <div><h3>未精算の立替払い</h3><div id="settle-outs"></div></div>
+          <div><h3>未精算の戻り（その他立替分）</h3><div id="settle-backs"></div></div>
+        </div>
+        <div class="settle-before">
+          <span class="muted">昔の分は組み合わせがわからないことも多いので、日付で区切ってまとめて精算済みにできます：</span>
+          <input type="date" id="settle-before">
+          <button class="ghost" onclick="settleBefore()">この日までの未精算をまとめて精算済みにする</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>精算の履歴</h2>
+        <div id="settle-history"></div>
       </div>
     </section>
 
@@ -492,14 +534,15 @@ async function fetchAllRows(table, columns, order) {
   return out;
 }
 async function loadAll() {
-  const [cats, rs, ts, st, im] = await Promise.all([
+  const [cats, rs, ts, st, im, stl] = await Promise.all([
     fetchAllRows('kb_categories', '*', [['sort_order', true]]),
     fetchAllRows('kb_rules', '*', [['priority', true]]),
     fetchAllRows('kb_transactions', 'id,mf_id,source,raw,date,content,amount,account,memo,memo_checked,category_id,status,exclude_reason,edited_fields,needs_review,review_reason,settlement_id', [['date', false], ['id', true]]),
     sb.from('kb_settings').select('*').maybeSingle(),
     fetchAllRows('kb_imports', '*', [['created_at', false]]),
+    fetchAllRows('kb_settlements', '*', [['created_at', false]]),
   ]);
-  categories = cats; rules = rs; txs = ts; imports = im;
+  categories = cats; rules = rs; txs = ts; imports = im; settlements = stl;
   settings = st.data || { data: {} };
   catById = new Map(categories.map(c => [c.id, c]));
   catIndex = KB.buildCatIndex(categories);
@@ -530,6 +573,7 @@ function renderAll() {
   updateMemoBadge();
   if (view === 'dash') renderDash();
   if (view === 'memo') renderMemo();
+  if (view === 'settle') renderSettle();
   if (view === 'list' || view === 'review') renderList();
   if (view === 'import') renderImportHistory();
   if (view === 'check') renderCheck();
@@ -699,6 +743,7 @@ function txRowsForExport() {
       '要確認': t.needs_review ? '要確認' : '', '要確認の理由': t.review_reason || '',
       '手で直した項目': (t.edited_fields || []).join(','),
       '取り込み元': { mf_csv: 'MF の CSV', sheet_import: 'スプレッドシート', manual: KB.isFill(t) ? '補完' : '手入力' }[t.source] || t.source,
+      '精算': t.settlement_id ? ((settlements.find(x => x.id === t.settlement_id) || {}).title || '精算済み') : '',
       '元の大項目': raw['大項目'] || '', '元の中項目': raw['中項目'] || '', 'ID': t.mf_id,
     };
   });
@@ -808,6 +853,7 @@ function renderList() {
     const state = [];
     if (t.status === 'excluded') state.push(`<span class="tag">${esc(KB.EXCLUDE_REASONS[t.exclude_reason] || '対象外')}</span>`);
     if (t.needs_review) state.push(`<span class="tag amber" title="${esc(t.review_reason || '')}">要確認</span>`);
+    if (t.settlement_id) state.push(`<span class="tag green">精算済</span>`);
     if (KB.isFill(t)) state.push(`<span class="tag amber">補完</span>`);
     else if (t.source === 'manual') state.push(`<span class="tag">手入力</span>`);
     if ((t.edited_fields || []).length) state.push(`<span class="tag" title="手で直した項目：${esc(t.edited_fields.join(', '))}">修正済</span>`);
@@ -866,6 +912,15 @@ function openEditor(id) {
       </label>
       ${t && t.needs_review ? `<label class="check"><input type="checkbox" id="ed-review" checked> 要確認のまま（${esc(t.review_reason || '')}）</label>` : ''}
     </div>
+    ${t && t.amount < 0 && !(catById.get(t.category_id) || {}).minor?.includes('立替') ? `
+    <details class="ed-split"><summary>立替分を切り出す（みんなの分をまとめて払ったとき）</summary>
+      <div class="ed-amount" style="margin-top:8px">
+        <input id="ed-split" inputmode="numeric" placeholder="立替分の金額"><span class="muted">円</span>
+        <button class="ghost" onclick="splitTatekae()">切り出す</button>
+      </div>
+      <p class="muted" style="margin-top:6px">この明細は自分の分の金額になり、立替分は「その他／立替払い」の明細として別に入ります。</p>
+    </details>` : ''}
+    ${t && t.settlement_id ? `<p class="muted" style="margin-top:12px"><span class="tag green">精算済</span> 「${esc((settlements.find(s => s.id === t.settlement_id) || {}).title || '')}」にまとめてあります。</p>` : ''}
     <div class="ed-actions">
       <button class="primary" onclick="saveEditor()">保存</button>
       <span class="muted">Ctrl+Enter でも保存</span>
@@ -992,6 +1047,166 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeEditor();
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveEditor(); }
 });
+
+/* ── 立替精算 ──
+   立替払いと戻ってきたお金を「精算」にまとめる。まとめていないものが未精算で、
+   その差が「まだ戻ってきていないお金（未回収）」。 */
+let settlements = [];
+const settleSel = new Set();
+function settleRowHtml(t, opts = {}) {
+  return `<tr data-id="${t.id}" class="${opts.cls || ''}">
+    ${opts.check ? `<td><input type="checkbox" ${settleSel.has(t.id) ? 'checked' : ''} onchange="toggleSettleSel('${t.id}', this.checked)"></td>` : ''}
+    <td class="num" style="text-align:left">${esc(t.date)}</td>
+    <td class="content">${esc(t.content)}${t.memo ? `<div class="orig">${esc(t.memo)}</div>` : ''}</td>
+    <td class="num ${t.amount > 0 ? 'pos' : ''}">${yen(t.amount)}</td>
+  </tr>`;
+}
+function renderSettle() {
+  const { outs, backs } = KB.tatekaeLists(txs, catById);
+  const sumOut = outs.reduce((s, t) => s - t.amount, 0), sumBack = backs.reduce((s, t) => s + t.amount, 0);
+  const diff = sumOut - sumBack;
+  document.getElementById('settle-summary').innerHTML = `
+    <div class="kpi"><div class="lbl">未精算の立替払い</div><div class="val">${yen(sumOut)}</div><div class="sub">${fmt(outs.length)} 件</div></div>
+    <div class="kpi"><div class="lbl">未精算の戻り</div><div class="val">${yen(sumBack)}</div><div class="sub">${fmt(backs.length)} 件</div></div>
+    <div class="kpi"><div class="lbl">${diff >= 0 ? 'まだ戻っていないお金（差）' : '戻りのほうが多い（差）'}</div><div class="val">${yen(Math.abs(diff))}</div>
+      <div class="sub">立替払い − 戻り</div></div>`;
+
+  // 自動の組み合わせ候補
+  const sugg = KB.suggestSettlements(outs, backs);
+  document.getElementById('settle-suggest').innerHTML = sugg.length ? `
+    <div class="card-head"><h2>組み合わせの候補（${fmt(sugg.length)} 件）</h2>
+      <span class="muted">戻り1件と、合計がちょうど同じになる立替払いの組み合わせです。</span>
+      <button class="ghost" onclick="settleAllSuggestions()">候補をすべて精算する</button></div>
+    ${sugg.map((g, i) => `<div class="settle-pair">
+      <table><tbody>${settleRowHtml(g.back)}${g.outs.map(o => settleRowHtml(o)).join('')}</tbody></table>
+      <div><button class="ghost" onclick="settleSuggestion(${i})">この組み合わせで精算</button></div>
+    </div>`).join('')}` : `<div class="card-head"><h2>組み合わせの候補</h2><span class="muted">合計がちょうど合う組み合わせは見つかりませんでした。下で手で選んでまとめられます。</span></div>`;
+  renderSettle.sugg = sugg;
+
+  // 手で選ぶ
+  for (const id of [...settleSel]) if (!outs.some(t => t.id === id) && !backs.some(t => t.id === id)) settleSel.delete(id);
+  const table = (rows, empty) => rows.length ? `<div class="scroll"><table><tbody>${rows.slice().reverse().map(t => settleRowHtml(t, { check: true })).join('')}</tbody></table></div>` : `<p class="muted">${empty}</p>`;
+  document.getElementById('settle-outs').innerHTML = table(outs, '未精算の立替払いはありません。');
+  document.getElementById('settle-backs').innerHTML = table(backs, '未精算の戻りはありません。');
+  updateSettleBar();
+
+  // 精算の履歴
+  const rowsBy = new Map();
+  for (const t of txs) if (t.settlement_id) { if (!rowsBy.has(t.settlement_id)) rowsBy.set(t.settlement_id, []); rowsBy.get(t.settlement_id).push(t); }
+  const hist = settlements.slice().sort((a, b) => a.created_at < b.created_at ? 1 : -1);
+  document.getElementById('settle-history').innerHTML = hist.length ? hist.map(s => {
+    const rows = (rowsBy.get(s.id) || []).sort((a, b) => a.date < b.date ? -1 : 1);
+    const tot = KB.settlementTotals(rows, catById);
+    const span = rows.length ? `${rows[0].date.slice(0, 7)}${rows[rows.length - 1].date.slice(0, 7) !== rows[0].date.slice(0, 7) ? '〜' + rows[rows.length - 1].date.slice(0, 7) : ''}` : '';
+    return `<details><summary><span class="m" style="width:auto">${esc(span)}</span><b style="font-weight:500">${esc(s.title)}</b>
+        <span class="muted">${fmt(rows.length)} 件　立替 ${yen(tot.out)}　戻り ${yen(tot.back)}　差 <span class="${tot.diff ? 'warn' : 'ok'}">${diffText(tot.diff)}</span></span></summary>
+      ${s.note ? `<p class="muted">${esc(s.note)}</p>` : ''}
+      <table><tbody>${rows.map(t => settleRowHtml(t)).join('')}</tbody></table>
+      <div style="margin:6px 0 12px"><button class="ghost" onclick="undoSettlement('${s.id}')">この精算を解除する</button></div>
+    </details>`;
+  }).join('') : '<p class="muted">まだ精算はありません。</p>';
+}
+function diffText(d) { return d === 0 ? 'なし' : d > 0 ? `戻りが ${yen(d)} 多い` : `戻りが ${yen(-d)} 足りない`; }
+function toggleSettleSel(id, on) { on ? settleSel.add(id) : settleSel.delete(id); updateSettleBar(); }
+function updateSettleBar() {
+  const rows = txs.filter(t => settleSel.has(t.id));
+  const tot = KB.settlementTotals(rows, catById);
+  const bar = document.getElementById('settle-bar');
+  bar.classList.toggle('show', rows.length > 0);
+  document.getElementById('settle-bar-text').innerHTML = `${fmt(rows.length)} 件を選択　立替 <b>${yen(tot.out)}</b>　戻り <b>${yen(tot.back)}</b>　差 <b class="${tot.diff ? 'warn' : 'ok'}">${diffText(tot.diff)}</b>`;
+}
+async function createSettlement(rows, title, note = '') {
+  const { data, error } = await sb.from('kb_settlements').insert({ user_id: uid, title, note, closed: true }).select().single();
+  if (error) throw error;
+  for (const part of chunk(rows.map(t => t.id), 200)) {
+    const { error: e2 } = await sb.from('kb_transactions').update({ settlement_id: data.id }).in('id', part);
+    if (e2) throw e2;
+  }
+  settlements.push(data);
+  rows.forEach(t => { t.settlement_id = data.id; });
+  return data;
+}
+function defaultSettleTitle(rows) {
+  const back = rows.find(t => t.amount > 0) || rows[0];
+  return (back.memo || back.content || '精算').slice(0, 40);
+}
+async function settleSuggestion(i) {
+  const g = renderSettle.sugg[i];
+  try {
+    await createSettlement([g.back, ...g.outs], defaultSettleTitle([g.back]));
+    toast('精算しました'); renderSettle();
+  } catch (e) { toast('保存に失敗しました: ' + (e.message || e)); }
+}
+async function settleAllSuggestions() {
+  const sugg = renderSettle.sugg || [];
+  try {
+    for (const g of sugg) await createSettlement([g.back, ...g.outs], defaultSettleTitle([g.back]));
+    toast(`${fmt(sugg.length)} 件の組み合わせを精算しました`); renderSettle();
+  } catch (e) { toast('保存に失敗しました: ' + (e.message || e)); renderSettle(); }
+}
+async function settleSelected() {
+  const rows = txs.filter(t => settleSel.has(t.id));
+  if (!rows.length) return;
+  const tot = KB.settlementTotals(rows, catById);
+  const title = document.getElementById('settle-title').value.trim() || defaultSettleTitle(rows);
+  const note = tot.diff ? `${diffText(tot.diff)}まま精算` : '';
+  try {
+    await createSettlement(rows, title, note);
+    settleSel.clear(); document.getElementById('settle-title').value = '';
+    toast('精算しました'); renderSettle();
+  } catch (e) { toast('保存に失敗しました: ' + (e.message || e)); }
+}
+async function settleBefore() {
+  const d = document.getElementById('settle-before').value;
+  if (!d) { toast('日付を選んでください'); return; }
+  const { outs, backs } = KB.tatekaeLists(txs, catById);
+  const rows = [...outs, ...backs].filter(t => t.date <= d);
+  if (!rows.length) { toast('その日までの未精算はありません'); return; }
+  const tot = KB.settlementTotals(rows, catById);
+  if (!confirm(`${d} までの未精算 ${rows.length} 件（立替 ${yen(tot.out)}・戻り ${yen(tot.back)}）を、まとめて精算済みにします。`)) return;
+  try {
+    await createSettlement(rows, `過去分（〜${d}）`, `過去分をまとめて精算済みにしたもの（${diffText(tot.diff)}）`);
+    toast('精算済みにしました'); renderSettle();
+  } catch (e) { toast('保存に失敗しました: ' + (e.message || e)); }
+}
+async function undoSettlement(id) {
+  if (!confirm('この精算を解除して、明細を未精算に戻します。')) return;
+  const { error } = await sb.from('kb_transactions').update({ settlement_id: null }).eq('settlement_id', id);
+  if (error) { toast('解除に失敗しました: ' + error.message); return; }
+  const { error: e2 } = await sb.from('kb_settlements').delete().eq('id', id);
+  if (e2) { toast('解除に失敗しました: ' + e2.message); return; }
+  txs.forEach(t => { if (t.settlement_id === id) t.settlement_id = null; });
+  settlements = settlements.filter(s => s.id !== id);
+  toast('精算を解除しました'); renderSettle();
+}
+
+/* 立替を含む支払い（みんなの分をまとめて払ったなど）から、立替分を別の明細として切り出す。
+   元の明細は自分の分の金額になり（手で直した金額として残る）、立替分は「その他／立替払い」の手入力明細になる。 */
+async function splitTatekae() {
+  const t = editing && editing.t;
+  if (!t || t.amount >= 0) return;
+  const v = Math.round(Math.abs(Number(String(document.getElementById('ed-split').value).replace(/[,，¥円\s]/g, ''))));
+  if (!v || v >= -t.amount) { toast(`立替分は 1〜${fmt(-t.amount - 1)} 円で入れてください`); return; }
+  const cat = categories.find(c => c.minor === '立替払い');
+  if (!cat) { toast('カテゴリ「立替払い」が見つかりません'); return; }
+  try {
+    const row = {
+      user_id: uid, mf_id: 'manual:' + newId(), source: 'manual', raw: { 手入力: true, 切り出し元: t.mf_id },
+      date: t.date, content: t.content, amount: -v, account: t.account, memo: t.memo ? `${t.memo}（立替分）` : '立替分',
+      category_id: cat.id, status: 'active', exclude_reason: null, needs_review: false, review_reason: null, memo_checked: true, edited_fields: [],
+    };
+    const { data, error } = await sb.from('kb_transactions').insert(row).select().single();
+    if (error) throw error;
+    const ef = [...new Set([...(t.edited_fields || []), 'amount'])].sort();
+    const patch = { amount: t.amount + v, edited_fields: ef };
+    const { error: e2 } = await sb.from('kb_transactions').update(patch).eq('id', t.id);
+    if (e2) throw e2;
+    Object.assign(t, patch);
+    txs.push(data);
+    toast(`立替分 ${yen(v)} を切り出しました（自分の分 ${yen(-t.amount)}）`);
+    closeEditor(); renderAll();
+  } catch (e) { toast('保存に失敗しました: ' + (e.message || e)); }
+}
 
 /* ── 選択と一括操作 ── */
 function toggleOne(id, on) { on ? selected.add(id) : selected.delete(id); updateBulkbar(); }
