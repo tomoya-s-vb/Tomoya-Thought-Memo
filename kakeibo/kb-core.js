@@ -36,15 +36,18 @@
     ['expense', '税・社会保障', '生命保険', '生命保険', '税・社会保障'],
     ['expense', '税・社会保障', '所得税・住民税', '給与天引き以外の税金', '税・社会保障'],
     ['expense', 'その他', '奨学金返済', '奨学金返済', 'その他固定費'],
-    ['expense', 'その他', '投資信託', 'NISA', 'その他固定費'],
     ['expense', 'その他', '寄付金', '寄付・クラファン・支援', 'その他固定費'],
     ['expense', 'その他', '立替払い', '経費申請等', 'その他'],
     ['expense', 'その他', 'その他', '上記以外全て', 'その他'],
+    // 貯蓄・投資は支出に含めない（kind='saving'）。もとは「その他／投資信託」だった
+    ['saving', '貯蓄・投資', '積立NISA', 'NISA の積立。支出には含めない', '貯蓄・投資'],
   ].map(([kind, major, minor, description, summary_group], i, all) => {
-    // 所得税・住民税はあとから足したので、既存の並び（10刻み）を崩さないよう 145 にする
-    const added = minor === '所得税・住民税';
+    // あとから足したものは、既存の並び（10刻み）を崩さないよう決まった番号にする
+    const fixed = { '所得税・住民税': 145, '積立NISA': 200 }[minor];
     const before = all.slice(0, i).filter(x => x[2] === '所得税・住民税').length;
-    return { kind, major, minor, description, summary_group, sort_order: added ? 145 : (i + 1 - before) * 10 };
+    // 投資信託を抜いた分、奨学金返済より後ろは1つ詰まるので、もとの番号に戻す
+    const shift = i > all.findIndex(x => x[2] === '奨学金返済') ? 1 : 0;
+    return { kind, major, minor, description, summary_group, sort_order: fixed || (i + 1 - before + shift) * 10 };
   });
 
   /* ── 読み替えルール ──
@@ -62,7 +65,7 @@
     { name: '立替の戻り（旧）', conditions: { major: ['収入'], memo_any: ['立替', '出張旅費'], date_before: OLD }, action: { type: 'category', major: '収入', minor: 'その他立替分' } },
     { name: '食料品のうち三食（旧）', conditions: { major: ['食費'], minor: ['食料品', 'カフェ'], memo_any: ['学食', '昼食', '夕食', '朝食', '弁当'], date_before: OLD }, action: { type: 'category', major: '食費', minor: '食費' } },
     { name: 'note・COTEN はインプット（旧）', conditions: { major: ['趣味・娯楽'], memo_any: ['note', 'COTEN'], date_before: OLD }, action: { type: 'category', major: '教養・教育', minor: 'インプット' } },
-    { name: '投資信託（旧）', conditions: { major: ['その他'], minor: ['その他'], memo_any: ['投資信託', 'NISA'], date_before: OLD }, action: { type: 'category', major: 'その他', minor: '投資信託' } },
+    { name: '投資信託（旧）', conditions: { major: ['その他'], minor: ['その他'], memo_any: ['投資信託', 'NISA'], date_before: OLD }, action: { type: 'category', major: '貯蓄・投資', minor: '積立NISA' } },
     { name: '寄付・クラファン（旧）', conditions: { major: ['その他'], minor: ['その他'], memo_any: ['寄付', 'クラファン'], date_before: OLD }, action: { type: 'category', major: 'その他', minor: '寄付金' } },
     { name: '出張・立替（旧）', conditions: { major: ['その他'], minor: ['その他'], memo_any: ['出張', '立替'], date_before: OLD }, action: { type: 'category', major: 'その他', minor: '立替払い' } },
     { name: '新体系のカテゴリはそのまま', conditions: {}, action: { type: 'identity' } },
@@ -71,7 +74,7 @@
     { name: 'その他収入はその他入金', priority: 83, conditions: { major: ['その他収入'] }, action: { type: 'category', major: '収入', minor: 'その他入金' } },
     { name: '食費：おやつは食料品', priority: 84, conditions: { major: ['食費'], minor: ['おやつ'] }, action: { type: 'category', major: '食費', minor: '食料品' } },
     { name: '食費：PROGRESS は交際費', priority: 85, conditions: { major: ['食費'], minor: ['PROGRESS'] }, action: { type: 'category', major: '交際費', minor: '交際費' } },
-    { name: 'その他固定費：投資', priority: 86, conditions: { major: ['その他固定費'], minor: ['投資'] }, action: { type: 'category', major: 'その他', minor: '投資信託' } },
+    { name: 'その他固定費：投資', priority: 86, conditions: { major: ['その他固定費'], minor: ['投資'] }, action: { type: 'category', major: '貯蓄・投資', minor: '積立NISA' } },
     { name: 'その他固定費：寄付金', priority: 87, conditions: { major: ['その他固定費'], minor: ['寄付金'] }, action: { type: 'category', major: 'その他', minor: '寄付金' } },
     { name: '交通費：交通費（遠方）', priority: 88, conditions: { major: ['交通費'], minor: ['交通費'] }, action: { type: 'category', major: '交通費', minor: 'その他交通費' } },
     { name: '衣服・美容と日用品はその他', priority: 89, conditions: { major: ['衣服・美容', '日用品'] }, action: { type: 'category', major: 'その他', minor: 'その他' } },
@@ -559,7 +562,8 @@
 
   /* ── 月ごとの集計 ──
      集計対象（status=active）の明細だけを、カテゴリの中項目ごとに足す。
-     支出は正の数で返す（まとめ表と同じ向き）。 */
+     支出は正の数で返す（まとめ表と同じ向き）。
+     照合でまとめ表（NISA を支出に入れている）と比べるための集計なので、貯蓄・投資も支出側に足す。 */
   function yymmOf(date) { return date.slice(2, 4) + date.slice(5, 7); }
 
   function monthlyTotals(transactions, categoriesById) {
@@ -700,7 +704,8 @@
       if (gap > 0) parts.push([newEra ? 'その他' : 'その他', gap]);
       for (const [label, v] of parts) {
         const [major, minor] = newEra
-          ? (categories.find(c => c.kind === 'expense' && c.minor === label) ? [categories.find(c => c.kind === 'expense' && c.minor === label).major, label] : ['その他', 'その他'])
+          ? (label === '投資信託' ? ['貯蓄・投資', '積立NISA']
+            : categories.find(c => c.kind === 'expense' && c.minor === label) ? [categories.find(c => c.kind === 'expense' && c.minor === label).major, label] : ['その他', 'その他'])
           : (OLD_LABEL_TO_CAT[label] || ['その他', 'その他']);
         const cat = catIndex.get(catKey(major, minor)) || catIndex.get(catKey('その他', 'その他'));
         plan.push({
@@ -717,7 +722,8 @@
   /* ── グラフ用の集計 ──
      支出は「可視化グループ」（最大8つ、色の順番は固定）にまとめる。立替払いは精算で戻ってくるお金なので、
      既定では支出に含めない（含めると8つ目のグループになる）。
-     収入は「その他立替分」（立替の戻り）を除く。 */
+     収入は「その他立替分」（立替の戻り）を除く。
+     貯蓄・投資（kind='saving'）は支出に入れず saving に分ける。収支 net は 収入−支出（貯蓄・投資の前）。 */
   const VIZ_GROUPS = ['食費', '交際費', '教養・教育', '交通費', '住まい・通信', 'その他固定費', 'その他', '立替払い'];
   function vizGroupOf(c) {
     if (!c) return 'その他';
@@ -746,7 +752,7 @@
     const months = monthRange(from, to);
     const ix = new Map(months.map((m, i) => [m, i]));
     const zeros = () => months.map(() => 0);
-    const income = zeros(), expense = zeros(), tatekaeBack = zeros();
+    const income = zeros(), expense = zeros(), tatekaeBack = zeros(), saving = zeros();
     const groups = new Map(VIZ_GROUPS.map(g => [g, zeros()]));
     const byCat = new Map(); // "大項目／中項目" → 月ごとの支出
     for (const t of transactions) {
@@ -758,6 +764,8 @@
         if (c.minor === 'その他立替分') tatekaeBack[i] += t.amount; else income[i] += t.amount;
         continue;
       }
+      // 貯蓄・投資は支出に含めず、別に数える（出ていったお金を正の数で）
+      if (c && c.kind === 'saving') { saving[i] -= t.amount; continue; }
       if (!c && t.amount > 0) continue; // カテゴリのない入金は数えない
       const g = vizGroupOf(c);
       if (g === '立替払い' && !includeTatekae) continue;
@@ -769,7 +777,7 @@
       byCat.get(key)[i] += v;
     }
     const groupList = VIZ_GROUPS.filter(g => g !== '立替払い' || includeTatekae).map(g => ({ name: g, values: groups.get(g) }));
-    return { months, income, expense, net: income.map((v, i) => v - expense[i]), tatekaeBack, groups: groupList, byCat };
+    return { months, income, expense, saving, net: income.map((v, i) => v - expense[i]), tatekaeBack, groups: groupList, byCat };
   }
 
   return {

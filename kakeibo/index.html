@@ -11,8 +11,8 @@
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="kb-core.js?v=9"></script>
-<script src="kb-charts.js?v=1"></script>
+<script src="kb-core.js?v=10"></script>
+<script src="kb-charts.js?v=2"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /* 色と文字はメモアプリと同じ */
@@ -26,6 +26,8 @@
   --grid: #e7e7e7; --axis: #c2c2c2; --deemph: #c9c6bd;
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
   --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  /* 支出の内訳で使う灰色（その他固定費は濃いめ、その他は薄め） */
+  --g1: #77746d; --g2: #bcb9b0;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -36,10 +38,11 @@
     --grid: #303030; --axis: #474747; --deemph: #4f4d47;
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
     --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --g1: #b5b2aa; --g2: #77746d;
   }
 }
 html, body { min-height: 100%; font-family: var(--sans); background: var(--bg); color: var(--text); font-size: 14px; }
-button, select, input { font-family: var(--sans); font-size: 13px; color: var(--text); }
+button, select, input, textarea { font-family: var(--sans); font-size: 13px; color: var(--text); }
 button { cursor: pointer; }
 
 /* ログイン */
@@ -56,14 +59,15 @@ button { cursor: pointer; }
 #app { display: none; }
 #app.show { display: block; }
 header { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 18px; padding: 0 20px; height: 52px; }
-header h1 { font-size: 15px; font-weight: 700; white-space: nowrap; }
+header h1 { font-size: 15px; font-weight: 500; white-space: nowrap; }
 nav { display: flex; gap: 2px; flex: 1; }
 nav button { background: none; border: none; padding: 8px 12px; border-radius: 6px; color: var(--text2); }
 nav button:hover { background: var(--soft); }
 nav button.active { background: var(--text); color: var(--bg); }
 .badge[hidden] { display: none; }
-.badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--amber); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 100px; background: var(--amber); color: #fff; font-family: var(--mono); font-size: 11px; line-height: 18px; text-align: center; }
 .hdr-right { display: flex; align-items: center; gap: 10px; color: var(--text3); font-size: 12px; }
+.hdr-right > span { font-family: var(--mono); font-size: 11px; }
 .ghost { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
 .ghost:hover { background: var(--soft); }
 .primary { background: var(--text); color: var(--bg); border: none; border-radius: 6px; padding: 8px 14px; }
@@ -71,8 +75,10 @@ nav button.active { background: var(--text); color: var(--bg); }
 main { padding: 20px; max-width: 1280px; margin: 0 auto; }
 section.view { display: none; }
 section.view.show { display: block; }
-h2 { font-size: 15px; margin: 4px 0 12px; }
-h3 { font-size: 13px; margin: 18px 0 8px; color: var(--text2); }
+h2 { font-size: 15px; font-weight: 500; margin: 4px 0 12px; }
+h3 { font-size: 13px; font-weight: 500; margin: 18px 0 8px; color: var(--text2); }
+/* 小さなラベル類はメモアプリと同じく等幅（BIZ UDGothic）で控えめに */
+.lbl-mono { font-family: var(--mono); font-size: 11px; color: var(--text3); letter-spacing: .05em; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
 .muted { color: var(--text2); font-size: 12px; line-height: 1.7; }
 .num { font-family: var(--mono); text-align: right; white-space: nowrap; }
@@ -92,14 +98,14 @@ h3 { font-size: 13px; margin: 18px 0 8px; color: var(--text2); }
 #bulkbar.show { display: flex; }
 #bulkbar select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th { text-align: left; font-weight: 400; color: var(--text3); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th { text-align: left; font-weight: 400; color: var(--text3); font-family: var(--mono); font-size: 11px; letter-spacing: .03em; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 tr.excluded td { color: var(--text3); }
 tr.excluded td.content { text-decoration: line-through; }
 tr.review td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
 tr:hover td { background: var(--soft); }
 td.content { max-width: 360px; }
-.tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--soft); color: var(--text2); white-space: nowrap; }
+.tag { display: inline-block; font-family: var(--mono); font-size: 10.5px; padding: 1px 7px; border-radius: 100px; background: var(--soft); color: var(--text2); white-space: nowrap; }
 .tag.amber { background: var(--amberbg); color: var(--amber); }
 .tag.red { background: var(--redbg); color: var(--red); }
 .orig { font-size: 11px; color: var(--text3); }
@@ -119,16 +125,23 @@ details summary::-webkit-details-marker { display: none; }
 details summary .m { font-family: var(--mono); width: 60px; }
 details table { margin: 0 0 10px 0; }
 ul.warnings { margin: 6px 0 0 18px; font-size: 12px; color: var(--amber); line-height: 1.7; }
-#toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50; }
+#toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 100px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50; }
 #toast.show { opacity: 1; }
-#loading { padding: 40px; text-align: center; color: var(--text3); }
+#loading { padding: 40px; text-align: center; color: var(--text3); font-family: var(--mono); font-size: 13px; }
 
 /* 明細の編集パネル */
 tr.clickable { cursor: pointer; }
-#editor-back { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.18); z-index: 30; }
+#editor-back { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 30; }
 #editor-back.show { display: block; }
-#editor { position: fixed; top: 0; right: 0; bottom: 0; width: 400px; max-width: 100vw; background: var(--surface); border-left: 1px solid var(--border); z-index: 31; padding: 18px 20px; overflow-y: auto; transform: translateX(100%); transition: transform .18s ease; box-shadow: -8px 0 24px rgba(0,0,0,.08); }
-#editor.show { transform: none; }
+#editor { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: calc(100vw - 32px); max-width: 520px; max-height: calc(100vh - 48px); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; z-index: 31; padding: 20px 24px; overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 12px 40px rgba(0,0,0,.18); }
+#editor.show { display: block; }
+#editor .ed-form .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#editor .ed-form .row2 > * { min-width: 0; }
+#editor .ed-form .row2 input:not([type=checkbox]), #editor .ed-form .row2 select { width: 100%; min-width: 0; }
+#editor .ed-form .row2 .ed-amount select { width: auto; flex: none; }
+@media (max-width: 520px) { #editor .ed-form .row2 { grid-template-columns: 1fr; } }
+.ed-note { background: var(--amberbg); border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; font-size: 13px; line-height: 1.7; }
+.review-help { margin-bottom: 8px; }
 .ed-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .ed-form { display: flex; flex-direction: column; gap: 12px; }
 .ed-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text2); }
@@ -156,8 +169,8 @@ tr.clickable { cursor: pointer; }
 #settle-bar input { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); width: 240px; }
 .settle-before { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
 .settle-before input { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
-.ed-split { margin-top: 14px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
-.ed-split summary { cursor: pointer; font-size: 13px; color: var(--text2); }
+.ed-split, .ed-box { margin-top: 14px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.ed-split summary, .ed-box summary { cursor: pointer; font-size: 13px; color: var(--text2); }
 
 /* メモ確認 */
 .memo-table td { vertical-align: middle; }
@@ -165,7 +178,7 @@ tr.clickable { cursor: pointer; }
 .memo-in { width: 180px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 13px; }
 .memo-in:focus { outline: 2px solid var(--s1); outline-offset: -1px; background: var(--surface); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.chip { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 1px 9px; font-size: 12px; color: var(--text2); }
+.chip { border: 1px solid var(--border); background: var(--bg); border-radius: 100px; padding: 2px 9px; font-family: var(--mono); font-size: 11px; color: var(--text2); }
 .chip:hover { background: var(--soft); color: var(--text); }
 .memo-save.edit { background: var(--text); color: var(--bg); border-color: var(--text); }
 .memo-table tr.done td { color: var(--text3); }
@@ -176,8 +189,9 @@ tr.clickable { cursor: pointer; }
 
 /* ダッシュボード */
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 16px; }
+.kpis.four { grid-template-columns: repeat(4, 1fr); }
 .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; }
-.kpi .lbl { font-size: 12px; color: var(--text2); }
+.kpi .lbl { font-family: var(--mono); font-size: 11px; color: var(--text3); letter-spacing: .05em; }
 .kpi .val { font-family: var(--mono); font-size: 24px; margin: 4px 0 2px; }
 .kpi .sub { font-size: 12px; color: var(--text2); font-family: var(--mono); line-height: 1.6; }
 .kpi .spark { margin-top: 6px; height: 32px; }
@@ -199,9 +213,9 @@ tr.clickable { cursor: pointer; }
 .kb-tip-label { color: var(--text2); }
 .dash-table td.num, .dash-table th.num { text-align: right; }
 .dash-table tr.focus td { background: var(--soft); }
-.empty-note { padding: 30px; text-align: center; color: var(--text3); }
+.empty-note { padding: 30px; text-align: center; color: var(--text3); font-family: var(--mono); font-size: 13px; }
 label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text2); }
-@media (max-width: 900px) { .kpis { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .kpis, .kpis.four { grid-template-columns: 1fr 1fr; } }
 
 /* バックアップのメニュー */
 .menu-wrap { position: relative; }
@@ -286,6 +300,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
         <span class="muted">行をクリックすると編集できます</span>
         <button class="ghost" onclick="openEditor(null)">＋ 明細を追加</button>
       </div>
+      <p class="muted review-help" id="review-help" hidden>要確認の明細は、開いて「確認済みにして保存」するか、選んで「確認済みにする」「カテゴリを変更」「集計から外す」をすると、この一覧から消えます。</p>
       <div class="summary-line" id="list-summary"></div>
       <div id="bulkbar">
         <span id="bulk-count"></span>
@@ -459,6 +474,7 @@ function toast(msg) {
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
 }
+function kindLabel(k) { return k === 'income' ? '収入' : k === 'saving' ? '貯蓄・投資' : '支出'; }
 function catLabel(c) { return c ? `${c.major}／${c.minor}` : '未設定'; }
 /* 「au PAY（コード支払/プリペイドカード）」のような長い口座名は、表ではかっこ書きを省く */
 function shortAccount(a) { return String(a || '').replace(/[（(].*[)）]$/, '').trim(); }
@@ -587,7 +603,15 @@ function renderAll() {
    その月の中項目別の支出と期間の月平均を並べる。中項目を選ぶと、その中項目の推移を出す。 */
 const dash = { range: '12', focus: '', tatekae: false, table: false, cat: '' };
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const groupColor = g => cssVar(`--s${KB.VIZ_GROUPS.indexOf(g) + 1}`);
+/* 支出の内訳の色（グループごとに固定）。食費=オレンジ、交際費=青、教養・教育=緑、交通費=紫、
+   住まい・通信=ピンク、その他固定費=濃い灰色、その他=薄い灰色、立替払い=黄 */
+const GROUP_COLOR_VAR = {
+  '食費': '--s2', '交際費': '--s1', '教養・教育': '--s6', '交通費': '--s7', '住まい・通信': '--s5',
+  'その他固定費': '--g1', 'その他': '--g2', '立替払い': '--s4',
+};
+const groupColor = g => cssVar(GROUP_COLOR_VAR[g] || '--g2');
+/* 収入・支出・収支の色（内訳の色と重ならないように、緑がかった青と赤にする） */
+const flowColors = () => ({ income: cssVar('--s3'), expense: cssVar('--s8'), pos: cssVar('--s3'), neg: cssVar('--s8') });
 
 function setDash(k, v) {
   dash[k] = v;
@@ -613,6 +637,15 @@ function dashMonths() {
 function renderDash() {
   const body = document.getElementById('dash-body');
   KBCharts.hideTip();
+  // 描き直しても画面の位置が変わらないように、高さと位置を覚えておく
+  const keepY = window.scrollY;
+  body.style.minHeight = body.offsetHeight + 'px';
+  try { drawDash(body); } finally {
+    body.style.minHeight = '';
+    window.scrollTo(0, keepY);
+  }
+}
+function drawDash(body) {
   const range = dashMonths();
   if (!range) { body.innerHTML = '<div class="card empty-note">まだ明細がありません。「取り込み」からデータを入れてください。</div>'; return; }
   const d = KB.dashboardData(txs, catById, { ...range, includeTatekae: dash.tatekae });
@@ -629,6 +662,7 @@ function renderDash() {
   const groupOfKey = new Map(categories.map(c => [KB.catKey(c.major, c.minor), KB.vizGroupOf(c)]));
   const catItems = [...d.byCat.entries()].map(([key, vals]) => ({
     key, label: key === '未設定' ? '未設定' : key.split('／')[1],
+    major: key === '未設定' ? '' : key.split('／')[0],
     group: groupOfKey.get(key) || 'その他',
     value: vals[fi], avg: vals.reduce((a, b) => a + b, 0) / M.length, values: vals,
   })).filter(it => it.value > 0 || it.avg > 0)
@@ -646,10 +680,11 @@ function renderDash() {
       <div class="spark" id="${id}"></div></div>`;
   };
   const tatekaeNote = dash.tatekae ? '立替払いを含めています。' : '立替払い（あとで戻ってくるお金）は除いています。';
+  const hasSaving = d.saving.some(v => v > 0);
   body.innerHTML = `
-    <div class="kpis">${kpi('収入', d.income, 'sp-inc')}${kpi('支出', d.expense, 'sp-exp')}${kpi('収支', d.net, 'sp-net')}</div>
+    <div class="kpis${hasSaving ? ' four' : ''}">${kpi('収入', d.income, 'sp-inc')}${kpi('支出', d.expense, 'sp-exp')}${kpi('収支', d.net, 'sp-net')}${hasSaving ? kpi('貯蓄・投資', d.saving, 'sp-sav') : ''}</div>
     <div class="card">
-      <div class="card-head"><h2>収入と支出の推移</h2><span class="muted">収入は立替の戻りを除いた額です。${tatekaeNote}</span></div>
+      <div class="card-head"><h2>収入・支出と収支の推移</h2><span class="muted">収入は立替の戻りを除いた額です。${tatekaeNote}${hasSaving ? '貯蓄・投資（積立NISA）は支出に含めず、別に数えています。' : ''}</span></div>
       <div class="chart" id="ch-flow"></div>
     </div>
     <div class="card"${dash.table ? ' hidden' : ''}>
@@ -662,7 +697,7 @@ function renderDash() {
         <div class="chart" id="ch-cats"></div>
       </div>
       <div class="card">
-        <div class="card-head"><h2>${selCat ? esc(selCat.label) + 'の推移' : '中項目の推移'}</h2><span class="muted">${selCat ? esc(selCat.group) : ''}</span></div>
+        <div class="card-head"><h2>${selCat ? esc(selCat.label) + 'の推移' : '中項目の推移'}</h2><span class="muted">${selCat ? esc(selCat.major || selCat.group) : ''}</span></div>
         <div class="chart" id="ch-cat"></div>
       </div>
     </div>`;
@@ -672,14 +707,12 @@ function renderDash() {
   KBCharts.sparkline(document.getElementById('sp-inc'), d.income, fi);
   KBCharts.sparkline(document.getElementById('sp-exp'), d.expense, fi);
   KBCharts.sparkline(document.getElementById('sp-net'), d.net, fi);
+  if (hasSaving) KBCharts.sparkline(document.getElementById('sp-sav'), d.saving, fi);
   const focusTo = i => { dash.focus = M[i]; renderDash(); };
-  KBCharts.lineChart(document.getElementById('ch-flow'), {
+  KBCharts.flowChart(document.getElementById('ch-flow'), {
     months: M, focus: fi, onClick: focusTo,
-    series: [
-      { name: '収入', values: d.income, color: cssVar('--s1') },
-      { name: '支出', values: d.expense, color: cssVar('--s2') },
-    ],
-    extraRows: i => [{ value: yen(d.net[i]), label: '収支' }],
+    income: d.income, expense: d.expense, net: d.net, colors: flowColors(),
+    extraRows: i => hasSaving ? [{ value: yen(d.saving[i]), label: '貯蓄・投資（支出とは別）' }] : [],
   });
   KBCharts.stackedColumns(document.getElementById('ch-stack'), {
     months: M, focus: fi, onClick: focusTo,
@@ -687,9 +720,9 @@ function renderDash() {
   });
   if (catItems.length) {
     KBCharts.hBars(document.getElementById('ch-cats'), {
-      items: catItems.map(it => ({ label: it.label, value: it.value, avg: it.avg, color: groupColor(it.group), key: it.key })),
-      selected: selCat && selCat.label,
-      onClick: label => { const it = catItems.find(x => x.label === label); if (it) { dash.cat = it.key; renderDash(); } },
+      items: catItems.map(it => ({ key: it.key, label: it.label, group: it.major, value: it.value, avg: it.avg, color: groupColor(it.group) })),
+      selected: selCat && selCat.key,
+      onClick: it => { dash.cat = it.key; renderDash(); },
     });
   } else document.getElementById('ch-cats').innerHTML = '<div class="empty-note">この月の支出はありません。</div>';
   if (selCat) {
@@ -701,18 +734,18 @@ function renderDash() {
 }
 function renderDashTables(d, catItems, fi) {
   const M = d.months;
-  const head = ['月', '収入', '支出', '収支', ...d.groups.map(g => g.name)];
+  const head = ['月', '収入', '支出', '収支', '貯蓄・投資', ...d.groups.map(g => g.name)];
   const rows = M.map((m, i) => `<tr class="${i === fi ? 'focus' : ''}"><td>${monthLabel(m)}</td>` +
-    [d.income[i], d.expense[i], d.net[i], ...d.groups.map(g => g.values[i])].map(v => `<td class="num">${yen(v)}</td>`).join('') + '</tr>').reverse().join('');
+    [d.income[i], d.expense[i], d.net[i], d.saving[i], ...d.groups.map(g => g.values[i])].map(v => `<td class="num">${yen(v)}</td>`).join('') + '</tr>').reverse().join('');
   const flow = `<div class="scroll"><table class="dash-table"><thead><tr>${head.map((h, i) => `<th class="${i ? 'num' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
   document.getElementById('ch-flow').innerHTML = flow;
-  document.getElementById('ch-cats').innerHTML = `<table class="dash-table"><thead><tr><th>中項目</th><th>グループ</th><th class="num">この月</th><th class="num">月平均</th></tr></thead><tbody>` +
-    catItems.map(it => `<tr data-key="${esc(it.key)}" style="cursor:pointer"${it.key === dash.cat ? ' class="focus"' : ''}><td>${esc(it.label)}</td><td>${esc(it.group)}</td><td class="num">${yen(it.value)}</td><td class="num">${yen(Math.round(it.avg))}</td></tr>`).join('') + '</tbody></table>';
+  document.getElementById('ch-cats').innerHTML = `<table class="dash-table"><thead><tr><th>大項目</th><th>中項目</th><th class="num">この月</th><th class="num">月平均</th></tr></thead><tbody>` +
+    catItems.map(it => `<tr data-key="${esc(it.key)}" style="cursor:pointer"${it.key === dash.cat ? ' class="focus"' : ''}><td>${esc(it.major)}</td><td>${esc(it.label)}</td><td class="num">${yen(it.value)}</td><td class="num">${yen(Math.round(it.avg))}</td></tr>`).join('') + '</tbody></table>';
   document.querySelectorAll('#ch-cats tr[data-key]').forEach(tr => tr.addEventListener('click', () => { dash.cat = tr.dataset.key; renderDash(); }));
   const sel = catItems.find(it => it.key === dash.cat);
   document.getElementById('ch-cat').innerHTML = sel ? `<div class="scroll"><table class="dash-table"><thead><tr><th>月</th><th class="num">${esc(sel.label)}</th></tr></thead><tbody>` +
     M.map((m, i) => `<tr class="${i === fi ? 'focus' : ''}"><td>${monthLabel(m)}</td><td class="num">${yen(sel.values[i])}</td></tr>`).reverse().join('') + '</tbody></table></div>' : '';
-  ['sp-inc', 'sp-exp', 'sp-net'].forEach(id => { document.getElementById(id).style.display = 'none'; });
+  ['sp-inc', 'sp-exp', 'sp-net', 'sp-sav'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
 }
 let resizeTimer = null;
 window.addEventListener('resize', () => {
@@ -764,14 +797,14 @@ function downloadBackupXlsx() {
   if (active.length) {
     const d = KB.dashboardData(txs, catById, { from: active[0], to: active[active.length - 1] });
     add('月別集計', d.months.map((m, i) => {
-      const r = { '月': monthLabel(m), '収入': d.income[i], '支出': d.expense[i], '収支': d.net[i] };
+      const r = { '月': monthLabel(m), '収入': d.income[i], '支出': d.expense[i], '収支': d.net[i], '貯蓄・投資': d.saving[i] };
       d.groups.forEach(g => { r[g.name] = g.values[i]; });
       r['立替の戻り'] = d.tatekaeBack[i];
       return r;
-    }), [10, 11, 11, 11, 11, 11, 11, 11, 13, 13, 11, 11]);
+    }), [10, 11, 11, 11, 11, 11, 11, 11, 11, 13, 13, 11, 11]);
   }
   add('カテゴリ', categories.map(c => ({
-    '種類': c.kind === 'income' ? '収入' : '支出', '大項目': c.major, '中項目': c.minor, '説明': c.description,
+    '種類': kindLabel(c.kind), '大項目': c.major, '中項目': c.minor, '説明': c.description,
     'まとめ表のグループ': c.summary_group, '並び順': c.sort_order, '使用中': c.active ? '○' : '',
   })), [6, 14, 16, 40, 16, 8, 6]);
   add('ルール', rules.map(r => ({
@@ -841,6 +874,7 @@ function filteredTxs() {
 }
 function renderList() {
   const list = filteredTxs();
+  document.getElementById('review-help').hidden = filters.status !== 'review';
   const act = list.filter(t => t.status === 'active');
   const inc = act.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0);
   const exp = act.filter(t => t.amount < 0).reduce((s, t) => s - t.amount, 0);
@@ -923,10 +957,17 @@ function openEditor(id) {
   const mark = f => ef.includes(f) ? ' <span class="tag">修正済</span>' : '';
   document.getElementById('editor').innerHTML = `
     <div class="ed-head"><h2>${t ? '明細の編集' : '明細を追加'}</h2><button class="ghost" onclick="closeEditor()">閉じる</button></div>
+    ${t && t.needs_review ? `<p class="ed-note"><span class="tag amber">要確認</span> ${esc(t.review_reason || '')}<br><span class="muted">内容を確かめて「保存」すると、要確認から外れます（何も直さなくても外れます）。</span></p>` : ''}
     ${t && KB.isFill(t) ? '<p class="muted">「照合」で作った補完行です。照合で作り直すと、ここで直した内容は消えます。</p>' : ''}
     <div class="ed-form">
-      <label>日付${mark('date')}<input type="date" id="ed-date" value="${esc(v.date)}"></label>
       <label>内容${mark('content')}<input id="ed-content" value="${esc(v.content)}"></label>
+      <div class="row2">
+      <label>日付${mark('date')}<input type="date" id="ed-date" value="${esc(v.date)}"></label>
+      <label>集計${mark('status')}
+        <select id="ed-status"><option value="active" ${v.status === 'active' ? 'selected' : ''}>集計対象</option><option value="excluded" ${v.status === 'excluded' ? 'selected' : ''}>集計対象外</option></select>
+      </label>
+      </div>
+      <div class="row2">
       <label>金額${mark('amount')}
         <div class="ed-amount">
           <select id="ed-sign"><option value="-1" ${v.amount <= 0 ? 'selected' : ''}>出金</option><option value="1" ${v.amount > 0 ? 'selected' : ''}>入金</option></select>
@@ -935,12 +976,10 @@ function openEditor(id) {
         </div>
       </label>
       <label>口座${mark('account')}<input id="ed-account" list="ed-accounts" value="${esc(v.account)}"><datalist id="ed-accounts">${accounts.map(a => `<option value="${esc(a)}">`).join('')}</datalist></label>
+      </div>
       <label>カテゴリ${mark('category')}${catPicker('ed-cat', v.category_id, true)}</label>
       <label>メモ${mark('memo')}<input id="ed-memo" value="${esc(v.memo)}" ${t && t.memo_checked === false ? `placeholder="提案：${esc(memoSuggestion(t).memo || '')}"` : ''}></label>
-      <label>集計${mark('status')}
-        <select id="ed-status"><option value="active" ${v.status === 'active' ? 'selected' : ''}>集計対象</option><option value="excluded" ${v.status === 'excluded' ? 'selected' : ''}>集計対象外</option></select>
-      </label>
-      ${t && t.needs_review ? `<label class="check"><input type="checkbox" id="ed-review" checked> 要確認のまま（${esc(t.review_reason || '')}）</label>` : ''}
+      ${t && t.needs_review ? `<label class="check"><input type="checkbox" id="ed-review"> 要確認のまま残す（あとでもう一度見たいとき）</label>` : ''}
     </div>
     ${t && t.amount < 0 && !(catById.get(t.category_id) || {}).minor?.includes('立替') ? `
     <details class="ed-split"><summary>立替分を切り出す（みんなの分をまとめて払ったとき）</summary>
@@ -952,24 +991,22 @@ function openEditor(id) {
     </details>` : ''}
     ${t && t.settlement_id ? `<p class="muted" style="margin-top:12px"><span class="tag green">精算済</span> 「${esc((settlements.find(s => s.id === t.settlement_id) || {}).title || '')}」にまとめてあります。</p>` : ''}
     <div class="ed-actions">
-      <button class="primary" onclick="saveEditor()">保存</button>
+      <button class="primary" onclick="saveEditor()">${t && t.needs_review ? '確認済みにして保存' : '保存'}</button>
       <span class="muted">Ctrl+Enter でも保存</span>
       <span style="flex:1"></span>
       ${t && t.source !== 'manual' ? `<button class="ghost" onclick="ruleFromTx()">この内容でルールを作る</button>` : ''}
       ${t && t.source === 'manual' ? `<button class="ghost bad" onclick="deleteEditing()">この明細を削除</button>` : ''}
     </div>
     ${fromImport ? `
-      <h3>取り込んだときの値</h3>
-      <table class="ed-raw"><tbody>
+      <details class="ed-box"${ef.length ? ' open' : ''}><summary>取り込んだときの値${ef.length ? '（手で直した項目あり）' : ''}</summary>
+      <table class="ed-raw" style="margin-top:6px"><tbody>
         <tr><th>日付</th><td>${esc(raw.日付)}</td></tr><tr><th>内容</th><td>${esc(raw.内容)}</td></tr>
         <tr><th>金額</th><td>${raw.金額 != null ? yen(raw.金額) : ''}</td></tr><tr><th>口座</th><td>${esc(raw.保有金融機関)}</td></tr>
         <tr><th>カテゴリ</th><td>${esc(raw.大項目)}／${esc(raw.中項目)}</td></tr><tr><th>メモ</th><td>${esc(raw.メモ)}</td></tr>
         <tr><th>出どころ</th><td>${t.source === 'mf_csv' ? 'MF の CSV' : 'スプレッドシート'}${raw.シート ? '（シート ' + esc(raw.シート) + '）' : ''}</td></tr>
       </tbody></table>
-      ${ef.length ? `<button class="ghost" style="margin-top:8px" onclick="revertEditing()">取り込んだときの値に戻す（カテゴリも自動に戻す）</button>` : ''}` : ''}
+      ${ef.length ? `<button class="ghost" style="margin-top:8px" onclick="revertEditing()">取り込んだときの値に戻す（カテゴリも自動に戻す）</button>` : ''}</details>` : ''}
   `;
-  // カテゴリを選び直したら、要確認は済んだものとして印を外しておく（戻すこともできる）
-  document.getElementById('ed-cat').addEventListener('change', () => { const r = document.getElementById('ed-review'); if (r) r.checked = false; });
   document.getElementById('editor').classList.add('show');
   document.getElementById('editor-back').classList.add('show');
   const f = document.getElementById(t ? 'ed-amount' : 'ed-content'); f.focus(); if (t) f.select();
@@ -1027,7 +1064,8 @@ async function saveEditor() {
       for (const f of ['date', 'content', 'amount', 'account', 'memo']) if (v[f] !== t[f]) { patch[f] = v[f]; touched.push(f); }
       if (v.category_id !== (t.category_id || null)) { patch.category_id = v.category_id; touched.push('category'); }
       if (v.status !== t.status) { patch.status = v.status; patch.exclude_reason = v.status === 'excluded' ? 'manual' : null; touched.push('status'); }
-      if (t.needs_review && v.review === false) { patch.needs_review = false; patch.review_reason = null; touched.push('review'); }
+      // 要確認の明細は、保存したら確認済みにする（「要確認のまま残す」に印を付けたときだけ残す）
+      if (t.needs_review && v.review !== true) { patch.needs_review = false; patch.review_reason = null; touched.push('review'); }
       if (patch.memo !== undefined || (t.memo_checked === false && v.memo)) patch.memo_checked = true;
       const ef = [...new Set([...(t.edited_fields || []), ...touched])].sort();
       // 内容やメモを変えたら、カテゴリを手で決めていない明細はルールで付け直す（メモで決まるルールがあるため）
@@ -1296,7 +1334,10 @@ async function bulkResolve() {
 async function bulkStatus(status) {
   const ids = [...selected];
   const patch = status === 'excluded' ? { status, exclude_reason: 'manual' } : { status, exclude_reason: null };
-  await applyPatch(ids, patch, ['status']);
+  // 手で集計の扱いを決めた＝確認したので、要確認も外す
+  const anyReview = ids.some(id => (txs.find(x => x.id === id) || {}).needs_review);
+  if (anyReview) Object.assign(patch, { needs_review: false, review_reason: null });
+  await applyPatch(ids, patch, anyReview ? ['status', 'review'] : ['status']);
   toast(`${ids.length} 件を${status === 'excluded' ? '集計から外しました' : '集計に戻しました'}`);
   clearSelection(false); renderAll();
 }
@@ -2018,7 +2059,7 @@ function renderMaster() {
   for (const t of txs) if (t.category_id) used.set(t.category_id, (used.get(t.category_id) || 0) + 1);
   document.getElementById('cat-table').innerHTML = `<table>
     <thead><tr><th>種類</th><th>大項目</th><th>中項目</th><th>説明</th><th>まとめ表の区分</th><th class="num">件数</th></tr></thead>
-    <tbody>${categories.map(c => `<tr><td>${c.kind === 'income' ? '収入' : '支出'}</td><td>${esc(c.major)}</td><td>${esc(c.minor)}</td>
+    <tbody>${categories.map(c => `<tr><td>${kindLabel(c.kind)}</td><td>${esc(c.major)}</td><td>${esc(c.minor)}</td>
       <td class="muted">${esc(c.description)}</td><td class="muted">${esc(c.summary_group)}</td><td class="num">${fmt(used.get(c.id) || 0)}</td></tr>`).join('')}</tbody></table>`;
   const mine = rules.filter(r => r.purpose === 'import'), builtin = rules.filter(r => r.purpose !== 'import');
   const row = (r, i) => { const d = describeRule(r); return `<tr class="clickable ${r.enabled === false ? 'excluded' : ''}" onclick="openRuleEditor('${r.id}')">
