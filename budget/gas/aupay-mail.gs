@@ -4,7 +4,8 @@
  * 使い方（くわしくはアプリの「取り込み」→「au PAY（Gmail から自動）」）
  *   1. https://script.google.com で「新しいプロジェクト」を作り、このコードを全部貼り付けて保存する
  *   2. 上の関数の選択で「setup」を選んで「実行」する（初回だけ Gmail を読む許可を求められます）
- *   これで 5 分ごとに、新しい au PAY のメールを家計簿の受け口に送ります。
+ *   これで週に 1 回（月曜の朝）、新しい au PAY のメールを家計簿の受け口に送ります。
+ *   すぐ送りたいときは、関数の選択で「sendAuPayMails」を選んで「実行」してください。
  *
  * 送るのはメールの件名・本文・受信日時だけです。読み取り（金額・お店・日付）とカテゴリ付けは
  * 家計簿アプリを開いたときにアプリ側で行います。同じメールは二重には入りません。
@@ -16,13 +17,12 @@ const API_KEY = 'sb_publishable_iOkh_MHaXukHHDHV8d8Shw__rwczL54';
 // au PAY の利用通知メールを探す条件（Gmail の検索と同じ書き方）
 const QUERY = '"au PAYのご利用内容をお知らせ"';
 
-// 何分ごとに見るか（1・5・10・15・30 から選ぶ）。
-// 1 分にもできるが、無料の Google アカウントは 1 日に動かせる時間（約 90 分）に上限があるので、5 分がおすすめ
-const EVERY_MINUTES = 5;
+// どのくらいの間隔で送るか：'week'（週 1 回・月曜の朝）か 'day'（毎朝）。変えたら setup をもう一度実行する
+const SCHEDULE = 'week';
 
-/** 定期的に呼ばれる。直近 2 日分のメールを送る（送り済みのものは受け口側で読み飛ばす） */
+/** 定期的に呼ばれる。直近 14 日分のメールを送る（送り済みのものは受け口側で読み飛ばすので、重なっても大丈夫） */
 function sendAuPayMails() {
-  send_(QUERY + ' newer_than:2d', 100);
+  send_(QUERY + ' newer_than:14d', 500);
 }
 
 /** 最初に一度だけ実行する：定期的な自動実行を登録し、直近 60 日分をまとめて送る（間隔を変えたときも、もう一度実行する） */
@@ -30,7 +30,9 @@ function setup() {
   ScriptApp.getProjectTriggers()
     .filter(t => t.getHandlerFunction() === 'sendAuPayMails')
     .forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('sendAuPayMails').timeBased().everyMinutes(EVERY_MINUTES).create();
+  const t = ScriptApp.newTrigger('sendAuPayMails').timeBased();
+  if (SCHEDULE === 'day') t.everyDays(1).atHour(6).create();
+  else t.onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(6).create();
   const n = send_(QUERY + ' newer_than:60d', 500);
   Logger.log('準備できました。' + n + ' 通のメールを送りました（家計簿アプリを開くと明細になります）。');
 }

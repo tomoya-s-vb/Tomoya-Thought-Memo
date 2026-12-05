@@ -1656,7 +1656,7 @@ async function renderAuPayBox() {
       script = (await res.text()).replace('__TOKEN__', newIngestToken);
     }
     box.innerHTML = `
-      <p>au PAY を使うたびに届く利用通知メール（Gmail）を、自動で明細にします。Gmail に小さなスクリプトを置くと 5 分ごとにメールを送ってきて、このアプリを開いたとき（開いたままなら画面に戻ったとき）に明細になります。
+      <p>au PAY を使うたびに届く利用通知メール（Gmail）を、自動で明細にします。Gmail に小さなスクリプトを置くと週に 1 回（月曜の朝）メールをまとめて送ってきて、そのあとこのアプリを開いたときに明細になります。すぐ取り込みたいときは、スクリプトの画面で「sendAuPayMails」を実行してください。
         カテゴリは同じお店の過去の記録から付け、決めきれないものは「要確認」、メモは「メモ確認」に回ります。</p>
       ${toks.length ? `<table style="max-width:640px;margin-top:10px"><thead><tr><th>連携用の鍵</th><th>作った日</th><th>最後に届いた</th><th></th></tr></thead><tbody>
         ${toks.map(t => `<tr><td>${esc(t.label || '鍵')}</td><td>${esc(when(t.created_at))}</td><td>${t.last_used_at ? esc(when(t.last_used_at)) : '<span class="warn">まだ届いていません</span>'}</td>
