@@ -211,6 +211,10 @@ tr.clickable { cursor: pointer; }
 .card-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
 .card-head h2 { margin: 4px 0; }
 .card-head .muted { flex: 1; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; flex: none; }
+.seg button { background: none; border: 0; border-radius: 0; padding: 5px 12px; font-size: 13px; color: var(--text2); }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--soft); color: var(--text); font-weight: 700; }
 .chart { width: 100%; }
 .chart svg { display: block; overflow: visible; }
 .chart svg text { font-family: var(--sans); }
@@ -709,7 +713,7 @@ function renderAll() {
 /* ── ダッシュボード ──
    期間の月ごとに、収入・支出・内訳を見る。「注目する月」を選ぶと（グラフの月をクリックしても選べる）、
    その月の中項目別の支出と期間の月平均を並べる。中項目を選ぶと、その中項目の推移を出す。 */
-const dash = { range: '12', focus: '', tatekae: false, table: false, cat: '' };
+const dash = { range: '12', focus: '', tatekae: false, table: false, cat: '', share: false };
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 /* 支出の内訳の色（グループごとに固定）。食費=オレンジ、交際費=青、教養・教育=緑、交通費=紫、
    住まい・通信=ピンク、その他固定費=濃い灰色、その他=薄い灰色、立替払い=黄 */
@@ -796,7 +800,8 @@ function drawDash(body) {
       <div class="chart" id="ch-flow"></div>
     </div>
     <div class="card"${dash.table ? ' hidden' : ''}>
-      <div class="card-head"><h2>支出の内訳</h2><span class="muted">月の棒をクリックすると、その月を「注目する月」にします。</span></div>
+      <div class="card-head"><h2>支出の内訳</h2><span class="muted">${dash.share ? 'その月の支出を100%としたときの割合です。凡例の%は注目する月の値。' : ''}月の棒をクリックすると、その月を「注目する月」にします。</span>
+        <span class="seg" role="group" aria-label="表示の切り替え"><button type="button" id="d-stack-yen" aria-pressed="${!dash.share}" onclick="setDash('share', false)">金額</button><button type="button" id="d-stack-pct" aria-pressed="${dash.share}" onclick="setDash('share', true)">割合</button></span></div>
       <div class="chart" id="ch-stack"></div>
     </div>
     <div class="grid2">
@@ -823,7 +828,7 @@ function drawDash(body) {
     extraRows: i => hasSaving ? [{ value: yen(d.saving[i]), label: '貯蓄・投資（支出とは別）' }] : [],
   });
   BudgetCharts.stackedColumns(document.getElementById('ch-stack'), {
-    months: M, focus: fi, onClick: focusTo,
+    months: M, focus: fi, onClick: focusTo, percent: dash.share,
     groups: d.groups.map(g => ({ name: g.name, values: g.values, color: groupColor(g.name) })),
   });
   if (catItems.length) {
@@ -842,13 +847,15 @@ function drawDash(body) {
 }
 function renderDashTables(d, catItems, fi) {
   const M = d.months;
+  const monthTotal = catItems.reduce((a, it) => a + Math.max(0, it.value), 0);
+  const pctOf = v => monthTotal > 0 && v > 0 ? (Math.round(v / monthTotal * 1000) / 10).toFixed(1) + '%' : '—';
   const head = ['月', '収入', '支出', '収支', '貯蓄・投資', ...d.groups.map(g => g.name)];
   const rows = M.map((m, i) => `<tr class="${i === fi ? 'focus' : ''}"><td>${monthLabel(m)}</td>` +
     [d.income[i], d.expense[i], d.net[i], d.saving[i], ...d.groups.map(g => g.values[i])].map(v => `<td class="num">${yen(v)}</td>`).join('') + '</tr>').reverse().join('');
   const flow = `<div class="scroll"><table class="dash-table"><thead><tr>${head.map((h, i) => `<th class="${i ? 'num' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
   document.getElementById('ch-flow').innerHTML = flow;
-  document.getElementById('ch-cats').innerHTML = `<table class="dash-table"><thead><tr><th>大項目</th><th>中項目</th><th class="num">この月</th><th class="num">月平均</th></tr></thead><tbody>` +
-    catItems.map(it => `<tr data-key="${esc(it.key)}" style="cursor:pointer"${it.key === dash.cat ? ' class="focus"' : ''}><td>${esc(it.major)}</td><td>${esc(it.label)}</td><td class="num">${yen(it.value)}</td><td class="num">${yen(Math.round(it.avg))}</td></tr>`).join('') + '</tbody></table>';
+  document.getElementById('ch-cats').innerHTML = `<table class="dash-table"><thead><tr><th>大項目</th><th>中項目</th><th class="num">この月</th><th class="num">割合</th><th class="num">月平均</th></tr></thead><tbody>` +
+    catItems.map(it => `<tr data-key="${esc(it.key)}" style="cursor:pointer"${it.key === dash.cat ? ' class="focus"' : ''}><td>${esc(it.major)}</td><td>${esc(it.label)}</td><td class="num">${yen(it.value)}</td><td class="num">${pctOf(it.value)}</td><td class="num">${yen(Math.round(it.avg))}</td></tr>`).join('') + '</tbody></table>';
   document.querySelectorAll('#ch-cats tr[data-key]').forEach(tr => tr.addEventListener('click', () => { dash.cat = tr.dataset.key; renderDash(); }));
   const sel = catItems.find(it => it.key === dash.cat);
   document.getElementById('ch-cat').innerHTML = sel ? `<div class="scroll"><table class="dash-table"><thead><tr><th>月</th><th class="num">${esc(sel.label)}</th></tr></thead><tbody>` +

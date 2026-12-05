@@ -101,12 +101,12 @@
     const plot = { x: margin.l, y: margin.t, w: width - margin.l - margin.r, h: height - margin.t - margin.b };
     return { svg, width, height, plot };
   }
-  function yAxis(svg, plot, scale) {
+  function yAxis(svg, plot, scale, fmt) {
     const g = el('g', {}, svg);
     for (const v of scale.ticks) {
       const y = plot.y + plot.h - (v - scale.lo) / (scale.hi - scale.lo) * plot.h;
       el('line', { x1: plot.x, x2: plot.x + plot.w, y1: y, y2: y, stroke: v === 0 ? css('--axis') : css('--grid'), 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, g);
-      text(g, plot.x - 6, y + 4, axisYen(v, scale.step), { 'text-anchor': 'end', class: 'chart-num' });
+      text(g, plot.x - 6, y + 4, fmt ? fmt(v) : axisYen(v, scale.step), { 'text-anchor': 'end', class: 'chart-num' });
     }
     return v => plot.y + plot.h - (v - scale.lo) / (scale.hi - scale.lo) * plot.h;
   }
@@ -177,14 +177,16 @@
   /* ── 積み上げ縦棒（月ごとの内訳） ──
      opts: { months, groups:[{name, color, values}], focus, onClick(i) } */
   function stackedColumns(container, opts) {
+    // opts.percent: 各月の支出合計を100%として、項目の割合で積む
     const { months, groups } = opts;
+    const pct = !!opts.percent;
     container.replaceChildren();
     const chartBox = document.createElement('div'); container.appendChild(chartBox);
     // 左右の余白は上の収入・支出のグラフとそろえる（月の位置が縦に並ぶように）
     const { svg, plot } = frame(chartBox, opts.height || 280, { l: 56, r: 56, t: 12, b: 26 });
     const totals = months.map((_, i) => groups.reduce((s, g) => s + Math.max(0, g.values[i]), 0));
-    const scale = niceScale(0, Math.max(...totals, 1));
-    const yOf = yAxis(svg, plot, scale);
+    const scale = pct ? { lo: 0, hi: 100, step: 25, ticks: [0, 25, 50, 75, 100] } : niceScale(0, Math.max(...totals, 1));
+    const yOf = yAxis(svg, plot, scale, pct ? v => v + '%' : null);
     const band = plot.w / months.length;
     const bw = Math.min(24, band * 0.62);
     const xOf = i => plot.x + band * i + band / 2;
@@ -193,19 +195,26 @@
       const bg = el('rect', { x: plot.x + band * opts.focus, y: plot.y, width: band, height: plot.h, fill: css('--soft') });
       svg.insertBefore(bg, svg.firstChild);
     }
+    const share = (v, i) => totals[i] > 0 ? v / totals[i] * 100 : 0;
+    const pctText = p => (p >= 10 ? Math.round(p) : Math.round(p * 10) / 10) + '%';
+    const totalRow = i => ({ value: yen(totals[i]), label: 'この月の支出合計' });
     const GAP = 2;
     months.forEach((m, i) => {
       let acc = 0;
       const segs = groups.map(g => ({ g, v: Math.max(0, g.values[i]) })).filter(x => x.v > 0);
       segs.forEach((x, k) => {
-        const y0 = yOf(acc), y1 = yOf(acc + x.v);
-        acc += x.v;
+        const h0 = pct ? share(x.v, i) : x.v;
+        const y0 = yOf(acc), y1 = yOf(acc + h0);
+        acc += h0;
         const top = k === segs.length - 1;
         const h = Math.max(0, (y0 - y1) - (k > 0 ? GAP : 0));
         const p = el('path', { d: barPath(xOf(i) - bw / 2, y1, bw, h, 4, top), fill: x.g.color, class: 'chart-mark' }, svg);
-        p.addEventListener('pointermove', evt => showTip(evt, monthTick(m, 0, months), [
+        p.addEventListener('pointermove', evt => showTip(evt, monthTick(m, 0, months), pct ? [
+          { value: pctText(share(x.v, i)), label: x.g.name + '（' + yen(x.v) + '）', color: x.g.color },
+          totalRow(i),
+        ] : [
           { value: yen(x.v), label: x.g.name, color: x.g.color },
-          { value: yen(totals[i]), label: 'この月の支出合計' },
+          totalRow(i),
         ]));
         p.addEventListener('pointerleave', hideTip);
         if (opts.onClick) { p.style.cursor = 'pointer'; p.addEventListener('click', () => opts.onClick(i)); }
@@ -216,11 +225,14 @@
         svg.insertBefore(hitR, svg.children[1] || null);
         hitR.style.cursor = 'pointer';
         hitR.addEventListener('click', () => opts.onClick(i));
-        hitR.addEventListener('pointermove', evt => showTip(evt, monthTick(m, 0, months), [{ value: yen(totals[i]), label: 'この月の支出合計' }]));
+        hitR.addEventListener('pointermove', evt => showTip(evt, monthTick(m, 0, months), [totalRow(i)]));
         hitR.addEventListener('pointerleave', hideTip);
       }
     });
-    legend(container, groups, 'box');
+    // 割合のときは、凡例に注目する月の割合を添える
+    const f = opts.focus;
+    legend(container, pct && f != null && f >= 0 && totals[f] > 0
+      ? groups.map(g => ({ ...g, name: g.name + ' ' + pctText(share(Math.max(0, g.values[f]), f)) })) : groups, 'box');
   }
 
   /* ── 横棒（多い順） ──
