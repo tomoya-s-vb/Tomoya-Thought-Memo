@@ -1,6 +1,6 @@
 {
-  "name": "Tomoya Kakeibo",
-  "short_name": "Kakeibo",
+  "name": "Tomoya Budget",
+  "short_name": "Tomoya Budget",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141412" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Kakeibo">
-<title>Tomoya Kakeibo</title>
+<meta name="apple-mobile-web-app-title" content="Tomoya Budget">
+<title>Tomoya Budget</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
@@ -18,8 +18,8 @@
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="kb-core.js?v=10"></script>
-<script src="kb-charts.js?v=3"></script>
+<script src="budget-core.js?v=1"></script>
+<script src="budget-charts.js?v=1"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /* 色と文字はメモアプリと同じ */
@@ -210,16 +210,16 @@ tr.clickable { cursor: pointer; }
 .chart { width: 100%; }
 .chart svg { display: block; overflow: visible; }
 .chart svg text { font-family: var(--sans); }
-.kb-num, .chart svg text.kb-num { font-family: var(--mono); }
-.kb-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text2); margin-top: 8px; }
-.kb-legend-item { display: inline-flex; align-items: center; gap: 6px; }
-.kb-key-box { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
-.kb-key-line { display: inline-block; width: 14px; height: 2px; border-radius: 1px; flex: none; }
-.kb-tip { position: fixed; display: none; z-index: 60; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); min-width: 150px; }
-.kb-tip-title { color: var(--text2); margin-bottom: 4px; }
-.kb-tip-row { display: flex; align-items: center; gap: 8px; line-height: 1.7; }
-.kb-tip-row b { font-family: var(--mono); font-weight: 400; color: var(--text); }
-.kb-tip-label { color: var(--text2); }
+.chart-num, .chart svg text.chart-num { font-family: var(--mono); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text2); margin-top: 8px; }
+.chart-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.chart-key-box { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.chart-key-line { display: inline-block; width: 14px; height: 2px; border-radius: 1px; flex: none; }
+.chart-tip { position: fixed; display: none; z-index: 60; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); min-width: 150px; }
+.chart-tip-title { color: var(--text2); margin-bottom: 4px; }
+.chart-tip-row { display: flex; align-items: center; gap: 8px; line-height: 1.7; }
+.chart-tip-row b { font-family: var(--mono); font-weight: 400; color: var(--text); }
+.chart-tip-label { color: var(--text2); }
 .dash-table td.num, .dash-table th.num { text-align: right; }
 .dash-table tr.focus td { background: var(--soft); }
 .empty-note { padding: 30px; text-align: center; color: var(--text3); font-family: var(--mono); font-size: 13px; }
@@ -320,7 +320,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 
 <div id="login-screen">
   <div id="login-box">
-    <h1>Tomoya Kakeibo</h1>
+    <h1>Tomoya Budget</h1>
     <p>メモアプリと同じアカウントでログイン</p>
     <input id="login-email" type="email" placeholder="メールアドレス" autocomplete="username">
     <input id="login-pass" type="password" placeholder="パスワード" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
@@ -331,7 +331,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 
 <div id="app">
   <header>
-    <h1>Tomoya Kakeibo</h1>
+    <h1>Tomoya Budget</h1>
     <nav>
       <button data-view="dash" onclick="showView('dash')">ダッシュボード</button>
       <button data-view="list" onclick="showView('list')">明細</button>
@@ -611,20 +611,20 @@ async function enterApp(user) {
    ルールは名前で見分ける）だけを足す。ルールが増えたときは、読み替えを自動でやり直す。 */
 let defaultsAdded = { categories: 0, rules: 0 };
 async function ensureDefaults() {
-  const { data: cats, error: e1 } = await sb.from('kb_categories').select('major,minor');
+  const { data: cats, error: e1 } = await sb.from('budget_categories').select('major,minor');
   if (e1) throw e1;
-  const haveCat = new Set(cats.map(c => KB.catKey(c.major, c.minor)));
-  const newCats = KB.DEFAULT_CATEGORIES.filter(c => !haveCat.has(KB.catKey(c.major, c.minor)));
+  const haveCat = new Set(cats.map(c => Budget.catKey(c.major, c.minor)));
+  const newCats = Budget.DEFAULT_CATEGORIES.filter(c => !haveCat.has(Budget.catKey(c.major, c.minor)));
   if (newCats.length) {
-    const { error } = await sb.from('kb_categories').insert(newCats.map(c => ({ ...c, user_id: uid })));
+    const { error } = await sb.from('budget_categories').insert(newCats.map(c => ({ ...c, user_id: uid })));
     if (error) throw error;
   }
-  const { data: rs, error: e2 } = await sb.from('kb_rules').select('name');
+  const { data: rs, error: e2 } = await sb.from('budget_rules').select('name');
   if (e2) throw e2;
   const haveRule = new Set(rs.map(r => r.name));
-  const newRules = KB.DEFAULT_RULES.filter(r => !haveRule.has(r.name));
+  const newRules = Budget.DEFAULT_RULES.filter(r => !haveRule.has(r.name));
   if (newRules.length) {
-    const { error } = await sb.from('kb_rules').insert(newRules.map(r => ({ ...r, user_id: uid })));
+    const { error } = await sb.from('budget_rules').insert(newRules.map(r => ({ ...r, user_id: uid })));
     if (error) throw error;
   }
   // 初回（何もなかったとき）は「追加」とは数えない
@@ -646,17 +646,17 @@ async function fetchAllRows(table, columns, order) {
 }
 async function loadAll() {
   const [cats, rs, ts, st, im, stl] = await Promise.all([
-    fetchAllRows('kb_categories', '*', [['sort_order', true]]),
-    fetchAllRows('kb_rules', '*', [['priority', true]]),
-    fetchAllRows('kb_transactions', 'id,mf_id,source,raw,date,content,amount,account,memo,memo_checked,category_id,status,exclude_reason,edited_fields,needs_review,review_reason,settlement_id', [['date', false], ['id', true]]),
-    sb.from('kb_settings').select('*').maybeSingle(),
-    fetchAllRows('kb_imports', '*', [['created_at', false]]),
-    fetchAllRows('kb_settlements', '*', [['created_at', false]]),
+    fetchAllRows('budget_categories', '*', [['sort_order', true]]),
+    fetchAllRows('budget_rules', '*', [['priority', true]]),
+    fetchAllRows('budget_transactions', 'id,mf_id,source,raw,date,content,amount,account,memo,memo_checked,category_id,status,exclude_reason,edited_fields,needs_review,review_reason,settlement_id', [['date', false], ['id', true]]),
+    sb.from('budget_settings').select('*').maybeSingle(),
+    fetchAllRows('budget_imports', '*', [['created_at', false]]),
+    fetchAllRows('budget_settlements', '*', [['created_at', false]]),
   ]);
   categories = cats; rules = rs; txs = ts; imports = im; settlements = stl;
   settings = st.data || { data: {} };
   catById = new Map(categories.map(c => [c.id, c]));
-  catIndex = KB.buildCatIndex(categories);
+  catIndex = Budget.buildCatIndex(categories);
   memoIndex = null;
   refreshFilterOptions();
   renderAll();
@@ -665,7 +665,7 @@ async function loadAll() {
 /* ── 画面の切り替え ── */
 function showView(v) {
   view = v;
-  if (window.KBCharts) KBCharts.hideTip();
+  if (window.BudgetCharts) BudgetCharts.hideTip();
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
   // スマホではタブが横スクロールなので、選んだタブを見える位置に
   const tab = document.querySelector(`nav button[data-view="${v}"]`);
@@ -716,7 +716,7 @@ function setDash(k, v) {
   renderDash();
 }
 function dashMonths() {
-  const ms = [...new Set(txs.filter(t => t.status === 'active').map(t => KB.yymmOf(t.date)))].sort();
+  const ms = [...new Set(txs.filter(t => t.status === 'active').map(t => Budget.yymmOf(t.date)))].sort();
   if (!ms.length) return null;
   const last = ms[ms.length - 1];
   let from;
@@ -733,7 +733,7 @@ function dashMonths() {
 }
 function renderDash() {
   const body = document.getElementById('dash-body');
-  KBCharts.hideTip();
+  BudgetCharts.hideTip();
   // 描き直しても画面の位置が変わらないように、高さと位置を覚えておく
   const keepY = window.scrollY;
   body.style.minHeight = body.offsetHeight + 'px';
@@ -745,7 +745,7 @@ function renderDash() {
 function drawDash(body) {
   const range = dashMonths();
   if (!range) { body.innerHTML = '<div class="card empty-note">まだ明細がありません。「取り込み」からデータを入れてください。</div>'; return; }
-  const d = KB.dashboardData(txs, catById, { ...range, includeTatekae: dash.tatekae });
+  const d = Budget.dashboardData(txs, catById, { ...range, includeTatekae: dash.tatekae });
   const M = d.months;
   if (!M.includes(dash.focus)) dash.focus = M[M.length - 1];
   const fi = M.indexOf(dash.focus);
@@ -756,7 +756,7 @@ function drawDash(body) {
   document.getElementById('d-focus').value = dash.focus;
 
   // 中項目ごと（注目する月の額と期間の月平均）
-  const groupOfKey = new Map(categories.map(c => [KB.catKey(c.major, c.minor), KB.vizGroupOf(c)]));
+  const groupOfKey = new Map(categories.map(c => [Budget.catKey(c.major, c.minor), Budget.vizGroupOf(c)]));
   const catItems = [...d.byCat.entries()].map(([key, vals]) => ({
     key, label: key === '未設定' ? '未設定' : key.split('／')[1],
     major: key === '未設定' ? '' : key.split('／')[0],
@@ -801,29 +801,29 @@ function drawDash(body) {
 
   if (dash.table) { renderDashTables(d, catItems, fi); return; }
 
-  KBCharts.sparkline(document.getElementById('sp-inc'), d.income, fi);
-  KBCharts.sparkline(document.getElementById('sp-exp'), d.expense, fi);
-  KBCharts.sparkline(document.getElementById('sp-net'), d.net, fi);
-  if (hasSaving) KBCharts.sparkline(document.getElementById('sp-sav'), d.saving, fi);
+  BudgetCharts.sparkline(document.getElementById('sp-inc'), d.income, fi);
+  BudgetCharts.sparkline(document.getElementById('sp-exp'), d.expense, fi);
+  BudgetCharts.sparkline(document.getElementById('sp-net'), d.net, fi);
+  if (hasSaving) BudgetCharts.sparkline(document.getElementById('sp-sav'), d.saving, fi);
   const focusTo = i => { dash.focus = M[i]; renderDash(); };
-  KBCharts.flowChart(document.getElementById('ch-flow'), {
+  BudgetCharts.flowChart(document.getElementById('ch-flow'), {
     months: M, focus: fi, onClick: focusTo,
     income: d.income, expense: d.expense, net: d.net, colors: flowColors(),
     extraRows: i => hasSaving ? [{ value: yen(d.saving[i]), label: '貯蓄・投資（支出とは別）' }] : [],
   });
-  KBCharts.stackedColumns(document.getElementById('ch-stack'), {
+  BudgetCharts.stackedColumns(document.getElementById('ch-stack'), {
     months: M, focus: fi, onClick: focusTo,
     groups: d.groups.map(g => ({ name: g.name, values: g.values, color: groupColor(g.name) })),
   });
   if (catItems.length) {
-    KBCharts.hBars(document.getElementById('ch-cats'), {
+    BudgetCharts.hBars(document.getElementById('ch-cats'), {
       items: catItems.map(it => ({ key: it.key, label: it.label, group: it.major, value: it.value, avg: it.avg, color: groupColor(it.group) })),
       selected: selCat && selCat.key,
       onClick: it => { dash.cat = it.key; renderDash(); },
     });
   } else document.getElementById('ch-cats').innerHTML = '<div class="empty-note">この月の支出はありません。</div>';
   if (selCat) {
-    KBCharts.columns(document.getElementById('ch-cat'), {
+    BudgetCharts.columns(document.getElementById('ch-cat'), {
       months: M, values: selCat.values, color: groupColor(selCat.group), focus: fi,
       avg: selCat.avg, name: selCat.label, onClick: focusTo,
     });
@@ -879,7 +879,7 @@ function txRowsForExport() {
       '対象外の理由': t.status === 'active' ? '' : (EXCLUDE_LABEL[t.exclude_reason] || t.exclude_reason || ''),
       '要確認': t.needs_review ? '要確認' : '', '要確認の理由': t.review_reason || '',
       '手で直した項目': (t.edited_fields || []).join(','),
-      '取り込み元': { mf_csv: 'MF の CSV', sheet_import: 'スプレッドシート', manual: KB.isFill(t) ? '補完' : '手入力' }[t.source] || t.source,
+      '取り込み元': { mf_csv: 'MF の CSV', sheet_import: 'スプレッドシート', manual: Budget.isFill(t) ? '補完' : '手入力' }[t.source] || t.source,
       '精算': t.settlement_id ? ((settlements.find(x => x.id === t.settlement_id) || {}).title || '精算済み') : '',
       '元の大項目': raw['大項目'] || '', '元の中項目': raw['中項目'] || '', 'ID': t.mf_id,
     };
@@ -895,9 +895,9 @@ function downloadBackupXlsx() {
   };
   add('明細', txRowsForExport(), [11, 34, 11, 18, 12, 14, 24, 7, 10, 7, 22, 14, 12, 12, 14, 24]);
   // 月別集計（ダッシュボードと同じ数え方。立替払いは含めない）
-  const active = txs.filter(t => t.status === 'active').map(t => KB.yymmOf(t.date)).sort();
+  const active = txs.filter(t => t.status === 'active').map(t => Budget.yymmOf(t.date)).sort();
   if (active.length) {
-    const d = KB.dashboardData(txs, catById, { from: active[0], to: active[active.length - 1] });
+    const d = Budget.dashboardData(txs, catById, { from: active[0], to: active[active.length - 1] });
     add('月別集計', d.months.map((m, i) => {
       const r = { '月': monthLabel(m), '収入': d.income[i], '支出': d.expense[i], '収支': d.net[i], '貯蓄・投資': d.saving[i] };
       d.groups.forEach(g => { r[g.name] = g.values[i]; });
@@ -927,7 +927,7 @@ function downloadBackupXlsx() {
     }
     add('まとめ表', rows, [10, 8, 16, 11]);
   }
-  XLSX.writeFile(wb, `kakeibo-backup-${backupStamp()}.xlsx`);
+  XLSX.writeFile(wb, `budget-backup-${backupStamp()}.xlsx`);
   toast('Excel のバックアップをダウンロードしました');
 }
 function downloadBackupCsv() {
@@ -936,7 +936,7 @@ function downloadBackupCsv() {
   const csv = '﻿' + XLSX.utils.sheet_to_csv(ws);  // 先頭の印（BOM）で、Excel でも文字化けしない
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = `kakeibo-meisai-${backupStamp()}.csv`;
+  a.download = `budget-transactions-${backupStamp()}.csv`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   toast('明細の CSV をダウンロードしました');
@@ -944,7 +944,7 @@ function downloadBackupCsv() {
 
 /* ── 明細一覧 ── */
 function refreshFilterOptions() {
-  const months = [...new Set(txs.map(t => KB.yymmOf(t.date)))].sort().reverse();
+  const months = [...new Set(txs.map(t => Budget.yymmOf(t.date)))].sort().reverse();
   if (!filters.month || (filters.month !== 'all' && !months.includes(filters.month))) filters.month = months[0] || 'all';
   document.getElementById('f-month').innerHTML =
     `<option value="all">全期間</option>` + months.map(m => `<option value="${m}">${monthLabel(m)}</option>`).join('');
@@ -964,7 +964,7 @@ function setFilter(k, v) {
 function filteredTxs() {
   const q = filters.q.trim().toLowerCase();
   return txs.filter(t => {
-    if (filters.month && filters.month !== 'all' && KB.yymmOf(t.date) !== filters.month) return false;
+    if (filters.month && filters.month !== 'all' && Budget.yymmOf(t.date) !== filters.month) return false;
     if (filters.cat === 'none' && t.category_id) return false;
     if (filters.cat && filters.cat !== 'none' && t.category_id !== filters.cat) return false;
     if (filters.status === 'active' && t.status !== 'active') return false;
@@ -987,12 +987,12 @@ function renderList() {
     const c = catById.get(t.category_id);
     const raw = t.raw || {};
     const orig = `${raw.大項目 || ''}／${raw.中項目 || ''}`;
-    const changed = c && orig !== catLabel(c) && !KB.isFill(t);
+    const changed = c && orig !== catLabel(c) && !Budget.isFill(t);
     const state = [];
-    if (t.status === 'excluded') state.push(`<span class="tag">${esc(KB.EXCLUDE_REASONS[t.exclude_reason] || '対象外')}</span>`);
+    if (t.status === 'excluded') state.push(`<span class="tag">${esc(Budget.EXCLUDE_REASONS[t.exclude_reason] || '対象外')}</span>`);
     if (t.needs_review) state.push(`<span class="tag amber" title="${esc(t.review_reason || '')}">要確認</span>`);
     if (t.settlement_id) state.push(`<span class="tag green">精算済</span>`);
-    if (KB.isFill(t)) state.push(`<span class="tag amber">補完</span>`);
+    if (Budget.isFill(t)) state.push(`<span class="tag amber">補完</span>`);
     else if (t.source === 'manual') state.push(`<span class="tag">手入力</span>`);
     if ((t.edited_fields || []).length) state.push(`<span class="tag" title="手で直した項目：${esc(t.edited_fields.join(', '))}">修正済</span>`);
     return `<tr class="${t.status === 'excluded' ? 'excluded' : ''} ${t.needs_review ? 'review' : ''} clickable" data-id="${t.id}">
@@ -1060,7 +1060,7 @@ function openEditor(id) {
   document.getElementById('editor').innerHTML = `
     <div class="ed-head"><h2>${t ? '明細の編集' : '明細を追加'}</h2><button class="ghost" onclick="closeEditor()">閉じる</button></div>
     ${t && t.needs_review ? `<p class="ed-note"><span class="tag amber">要確認</span> ${esc(t.review_reason || '')}<br><span class="muted">内容を確かめて「保存」すると、要確認から外れます（何も直さなくても外れます）。</span></p>` : ''}
-    ${t && KB.isFill(t) ? '<p class="muted">「照合」で作った補完行です。照合で作り直すと、ここで直した内容は消えます。</p>' : ''}
+    ${t && Budget.isFill(t) ? '<p class="muted">「照合」で作った補完行です。照合で作り直すと、ここで直した内容は消えます。</p>' : ''}
     <div class="ed-form">
       <label>内容${mark('content')}<input id="ed-content" value="${esc(v.content)}"></label>
       <div class="row2">
@@ -1121,7 +1121,7 @@ function defaultNewDate() {
   const today = new Date(), p = n => String(n).padStart(2, '0');
   const iso = `${today.getFullYear()}-${p(today.getMonth() + 1)}-${p(today.getDate())}`;
   // 一覧で月を絞っているなら、その月の中の日付にする
-  if (filters.month && filters.month !== 'all' && KB.yymmOf(iso) !== filters.month) return `20${filters.month.slice(0, 2)}-${filters.month.slice(2)}-01`;
+  if (filters.month && filters.month !== 'all' && Budget.yymmOf(iso) !== filters.month) return `20${filters.month.slice(0, 2)}-${filters.month.slice(2)}-01`;
   return iso;
 }
 function closeEditor() {
@@ -1156,7 +1156,7 @@ async function saveEditor() {
         category_id: v.category_id, status: v.status, exclude_reason: v.status === 'excluded' ? 'manual' : null,
         needs_review: false, review_reason: null, memo_checked: true, edited_fields: [],
       };
-      const { data, error } = await sb.from('kb_transactions').insert(row).select().single();
+      const { data, error } = await sb.from('budget_transactions').insert(row).select().single();
       if (error) throw error;
       txs.push(data);
       txs.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
@@ -1172,12 +1172,12 @@ async function saveEditor() {
       const ef = [...new Set([...(t.edited_fields || []), ...touched])].sort();
       // 内容やメモを変えたら、カテゴリを手で決めていない明細はルールで付け直す（メモで決まるルールがあるため）
       if (t.source !== 'manual' && (patch.content !== undefined || patch.memo !== undefined) && !ef.includes('category') && !ef.includes('status')) {
-        const c = KB.classify({ ...t, ...patch, raw: t.raw }, rules, catIndex);
+        const c = Budget.classify({ ...t, ...patch, raw: t.raw }, rules, catIndex);
         if (c.category_id !== t.category_id) patch.category_id = c.category_id;
       }
       if (!Object.keys(patch).length) { closeEditor(); return; }
       patch.edited_fields = ef;
-      const { error } = await sb.from('kb_transactions').update(patch).eq('id', t.id);
+      const { error } = await sb.from('budget_transactions').update(patch).eq('id', t.id);
       if (error) throw error;
       Object.assign(t, patch);
       toast('保存しました');
@@ -1194,7 +1194,7 @@ async function deleteEditing() {
   const t = editing && editing.t;
   if (!t || t.source !== 'manual') return;
   if (!confirm(`「${t.content || '（内容なし）'} ${yen(t.amount)}」を削除します。よろしいですか？`)) return;
-  const { error } = await sb.from('kb_transactions').delete().eq('id', t.id);
+  const { error } = await sb.from('budget_transactions').delete().eq('id', t.id);
   if (error) { toast('削除に失敗しました: ' + error.message); return; }
   txs = txs.filter(x => x.id !== t.id);
   closeEditor(); renderAll();
@@ -1204,11 +1204,11 @@ async function revertEditing() {
   const t = editing && editing.t;
   if (!t || t.source === 'manual') return;
   const raw = t.raw || {};
-  const base = { date: KB.parseDate(raw.日付) || t.date, content: raw.内容 ?? t.content, amount: raw.金額 ?? t.amount, account: raw.保有金融機関 ?? t.account, memo: raw.メモ ?? '' };
-  const c = KB.classify({ ...t, ...base }, rules, catIndex);
+  const base = { date: Budget.parseDate(raw.日付) || t.date, content: raw.内容 ?? t.content, amount: raw.金額 ?? t.amount, account: raw.保有金融機関 ?? t.account, memo: raw.メモ ?? '' };
+  const c = Budget.classify({ ...t, ...base }, rules, catIndex);
   const patch = { ...base, category_id: c.category_id, status: c.status, exclude_reason: c.exclude_reason,
     needs_review: c.needs_review, review_reason: c.review_reason, edited_fields: [], memo_checked: !!base.memo || t.memo_checked !== false };
-  const { error } = await sb.from('kb_transactions').update(patch).eq('id', t.id);
+  const { error } = await sb.from('budget_transactions').update(patch).eq('id', t.id);
   if (error) { toast('保存に失敗しました: ' + error.message); return; }
   Object.assign(t, patch);
   memoIndex = null;
@@ -1236,7 +1236,7 @@ function settleRowHtml(t, opts = {}) {
   </tr>`;
 }
 function renderSettle() {
-  const { outs, backs } = KB.tatekaeLists(txs, catById);
+  const { outs, backs } = Budget.tatekaeLists(txs, catById);
   const sumOut = outs.reduce((s, t) => s - t.amount, 0), sumBack = backs.reduce((s, t) => s + t.amount, 0);
   const diff = sumOut - sumBack;
   document.getElementById('settle-summary').innerHTML = `
@@ -1246,7 +1246,7 @@ function renderSettle() {
       <div class="sub">立替払い − 戻り</div></div>`;
 
   // 自動の組み合わせ候補
-  const sugg = KB.suggestSettlements(outs, backs);
+  const sugg = Budget.suggestSettlements(outs, backs);
   document.getElementById('settle-suggest').innerHTML = sugg.length ? `
     <div class="card-head"><h2>組み合わせの候補（${fmt(sugg.length)} 件）</h2>
       <span class="muted">戻り1件と、合計がちょうど同じになる立替払いの組み合わせです。</span>
@@ -1270,7 +1270,7 @@ function renderSettle() {
   const hist = settlements.slice().sort((a, b) => a.created_at < b.created_at ? 1 : -1);
   document.getElementById('settle-history').innerHTML = hist.length ? hist.map(s => {
     const rows = (rowsBy.get(s.id) || []).sort((a, b) => a.date < b.date ? -1 : 1);
-    const tot = KB.settlementTotals(rows, catById);
+    const tot = Budget.settlementTotals(rows, catById);
     const span = rows.length ? `${rows[0].date.slice(0, 7)}${rows[rows.length - 1].date.slice(0, 7) !== rows[0].date.slice(0, 7) ? '〜' + rows[rows.length - 1].date.slice(0, 7) : ''}` : '';
     return `<details><summary><span class="m" style="width:auto">${esc(span)}</span><b style="font-weight:500">${esc(s.title)}</b>
         <span class="muted">${fmt(rows.length)} 件　立替 ${yen(tot.out)}　戻り ${yen(tot.back)}　差 <span class="${tot.diff ? 'warn' : 'ok'}">${diffText(tot.diff)}</span></span></summary>
@@ -1284,16 +1284,16 @@ function diffText(d) { return d === 0 ? 'なし' : d > 0 ? `戻りが ${yen(d)} 
 function toggleSettleSel(id, on) { on ? settleSel.add(id) : settleSel.delete(id); updateSettleBar(); }
 function updateSettleBar() {
   const rows = txs.filter(t => settleSel.has(t.id));
-  const tot = KB.settlementTotals(rows, catById);
+  const tot = Budget.settlementTotals(rows, catById);
   const bar = document.getElementById('settle-bar');
   bar.classList.toggle('show', rows.length > 0);
   document.getElementById('settle-bar-text').innerHTML = `${fmt(rows.length)} 件を選択　立替 <b>${yen(tot.out)}</b>　戻り <b>${yen(tot.back)}</b>　差 <b class="${tot.diff ? 'warn' : 'ok'}">${diffText(tot.diff)}</b>`;
 }
 async function createSettlement(rows, title, note = '') {
-  const { data, error } = await sb.from('kb_settlements').insert({ user_id: uid, title, note, closed: true }).select().single();
+  const { data, error } = await sb.from('budget_settlements').insert({ user_id: uid, title, note, closed: true }).select().single();
   if (error) throw error;
   for (const part of chunk(rows.map(t => t.id), 200)) {
-    const { error: e2 } = await sb.from('kb_transactions').update({ settlement_id: data.id }).in('id', part);
+    const { error: e2 } = await sb.from('budget_transactions').update({ settlement_id: data.id }).in('id', part);
     if (e2) throw e2;
   }
   settlements.push(data);
@@ -1321,7 +1321,7 @@ async function settleAllSuggestions() {
 async function settleSelected() {
   const rows = txs.filter(t => settleSel.has(t.id));
   if (!rows.length) return;
-  const tot = KB.settlementTotals(rows, catById);
+  const tot = Budget.settlementTotals(rows, catById);
   const title = document.getElementById('settle-title').value.trim() || defaultSettleTitle(rows);
   const note = tot.diff ? `${diffText(tot.diff)}まま精算` : '';
   try {
@@ -1333,10 +1333,10 @@ async function settleSelected() {
 async function settleBefore() {
   const d = document.getElementById('settle-before').value;
   if (!d) { toast('日付を選んでください'); return; }
-  const { outs, backs } = KB.tatekaeLists(txs, catById);
+  const { outs, backs } = Budget.tatekaeLists(txs, catById);
   const rows = [...outs, ...backs].filter(t => t.date <= d);
   if (!rows.length) { toast('その日までの未精算はありません'); return; }
-  const tot = KB.settlementTotals(rows, catById);
+  const tot = Budget.settlementTotals(rows, catById);
   if (!confirm(`${d} までの未精算 ${rows.length} 件（立替 ${yen(tot.out)}・戻り ${yen(tot.back)}）を、まとめて精算済みにします。`)) return;
   try {
     await createSettlement(rows, `過去分（〜${d}）`, `過去分をまとめて精算済みにしたもの（${diffText(tot.diff)}）`);
@@ -1345,9 +1345,9 @@ async function settleBefore() {
 }
 async function undoSettlement(id) {
   if (!confirm('この精算を解除して、明細を未精算に戻します。')) return;
-  const { error } = await sb.from('kb_transactions').update({ settlement_id: null }).eq('settlement_id', id);
+  const { error } = await sb.from('budget_transactions').update({ settlement_id: null }).eq('settlement_id', id);
   if (error) { toast('解除に失敗しました: ' + error.message); return; }
-  const { error: e2 } = await sb.from('kb_settlements').delete().eq('id', id);
+  const { error: e2 } = await sb.from('budget_settlements').delete().eq('id', id);
   if (e2) { toast('解除に失敗しました: ' + e2.message); return; }
   txs.forEach(t => { if (t.settlement_id === id) t.settlement_id = null; });
   settlements = settlements.filter(s => s.id !== id);
@@ -1369,11 +1369,11 @@ async function splitTatekae() {
       date: t.date, content: t.content, amount: -v, account: t.account, memo: t.memo ? `${t.memo}（立替分）` : '立替分',
       category_id: cat.id, status: 'active', exclude_reason: null, needs_review: false, review_reason: null, memo_checked: true, edited_fields: [],
     };
-    const { data, error } = await sb.from('kb_transactions').insert(row).select().single();
+    const { data, error } = await sb.from('budget_transactions').insert(row).select().single();
     if (error) throw error;
     const ef = [...new Set([...(t.edited_fields || []), 'amount'])].sort();
     const patch = { amount: t.amount + v, edited_fields: ef };
-    const { error: e2 } = await sb.from('kb_transactions').update(patch).eq('id', t.id);
+    const { error: e2 } = await sb.from('budget_transactions').update(patch).eq('id', t.id);
     if (e2) throw e2;
     Object.assign(t, patch);
     txs.push(data);
@@ -1413,7 +1413,7 @@ async function applyPatch(ids, patch, fieldsTouched) {
   }
   for (const { ef, ids: gids } of groups.values()) {
     for (const part of chunk(gids, 200)) {
-      const { error } = await sb.from('kb_transactions').update({ ...patch, edited_fields: ef }).in('id', part);
+      const { error } = await sb.from('budget_transactions').update({ ...patch, edited_fields: ef }).in('id', part);
       if (error) { toast('保存に失敗しました: ' + error.message); throw error; }
       for (const id of part) Object.assign(txs.find(x => x.id === id), patch, { edited_fields: ef });
     }
@@ -1454,8 +1454,8 @@ const sheetToRows = s => XLSX.utils.sheet_to_json(s, { header: 1, raw: true, def
 let memoIndex = null;
 const LEVEL_TAG = { high: ['確度 高', 'tag green'], mid: ['確度 中', 'tag'], low: ['確度 低', 'tag'] };
 function memoSuggestion(t) {
-  if (!memoIndex) memoIndex = KB.buildMemoIndex(txs);
-  return KB.suggestMemo(memoIndex, t);
+  if (!memoIndex) memoIndex = Budget.buildMemoIndex(txs);
+  return Budget.suggestMemo(memoIndex, t);
 }
 function uncheckedMemoTxs() {
   return txs.filter(t => t.memo_checked === false).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id < b.id ? -1 : 1));
@@ -1542,7 +1542,7 @@ async function saveMemos(items) {
     const patch = { memo, memo_checked: true, edited_fields: ef };
     const locked = ef.includes('category') || ef.includes('status') || ef.includes('review');
     if (!locked) {
-      const c = KB.classify({ ...t, memo }, rules, catIndex);
+      const c = Budget.classify({ ...t, memo }, rules, catIndex);
       Object.assign(patch, { category_id: c.category_id, status: c.status, exclude_reason: c.exclude_reason });
       if (c.needs_review && !t.needs_review) Object.assign(patch, { needs_review: true, review_reason: c.review_reason });
     }
@@ -1552,7 +1552,7 @@ async function saveMemos(items) {
   }
   for (const { patch, ts } of groups.values()) {
     for (const part of chunk(ts, 200)) {
-      const { error } = await sb.from('kb_transactions').update(patch).in('id', part.map(t => t.id));
+      const { error } = await sb.from('budget_transactions').update(patch).in('id', part.map(t => t.id));
       if (error) { toast('保存に失敗しました: ' + error.message); throw error; }
       for (const t of part) Object.assign(t, patch);
     }
@@ -1587,10 +1587,10 @@ async function onCsvChosen(fileList) {
   box.innerHTML = '<p class="muted" style="margin-top:12px">読み込み中…</p>';
   try {
     const texts = [];
-    for (const f of files) texts.push({ name: f.name, text: KB.decodeCsvBytes(await f.arrayBuffer()) });
-    const parsed = KB.parseMfCsvFiles(texts);
+    for (const f of files) texts.push({ name: f.name, text: Budget.decodeCsvBytes(await f.arrayBuffer()) });
+    const parsed = Budget.parseMfCsvFiles(texts);
     if (!parsed.rows.length) throw new Error('明細が1件も読めませんでした。MF からダウンロードした CSV か確かめてください。' + (parsed.warnings[0] ? '（' + parsed.warnings[0] + '）' : ''));
-    const plan = KB.planCsvImport(parsed.rows, txs, rules, catIndex);
+    const plan = Budget.planCsvImport(parsed.rows, txs, rules, catIndex);
     pendingCsv = { files: files.map(f => f.name), parsed, plan };
     renderCsvPreview();
   } catch (e) {
@@ -1611,7 +1611,7 @@ function renderCsvPreview() {
   const insReview = ins.filter(r => r.needs_review);
   const insExcluded = ins.filter(r => r.status === 'excluded');
   const catCell = r => r.status === 'excluded'
-    ? `<span class="tag">対象外：${esc(KB.EXCLUDE_REASONS[r.exclude_reason] || r.exclude_reason || '')}</span>`
+    ? `<span class="tag">対象外：${esc(Budget.EXCLUDE_REASONS[r.exclude_reason] || r.exclude_reason || '')}</span>`
     : `${r.category_id ? esc(catLabel(catById.get(r.category_id))) : '<span class="bad">未設定</span>'}${r.needs_review ? ` <span class="tag amber" title="${esc(r.review_reason || '')}">要確認</span>` : ''}`;
   const sorted = ins.slice().sort((a, b) => (b.needs_review - a.needs_review) || (a.status === 'excluded') - (b.status === 'excluded') || (a.date < b.date ? -1 : 1));
   const sumOut = insActive.filter(r => r.amount < 0).reduce((s, r) => s - r.amount, 0);
@@ -1655,7 +1655,7 @@ async function commitCsv() {
     const stats = { from: plan.from, to: plan.to, inserted: plan.inserts.length, updated: plan.updates.length, unchanged: plan.unchanged,
       kept_sheet: plan.keptSheet.length, missing: plan.missing.length,
       written: plan.inserts.length + plan.updates.length, review, skipped_edited: plan.keptSheet.length + plan.keptEdited };
-    const { data: imp, error: e1 } = await sb.from('kb_imports').insert({ user_id: uid, kind: 'mf_csv', filename: files.join(', '), stats }).select().single();
+    const { data: imp, error: e1 } = await sb.from('budget_imports').insert({ user_id: uid, kind: 'mf_csv', filename: files.join(', '), stats }).select().single();
     if (e1) throw e1;
     const ins = plan.inserts.map(r => ({
       user_id: uid, mf_id: r.mf_id, source: 'mf_csv', import_id: imp.id, raw: r.raw,
@@ -1667,17 +1667,17 @@ async function commitCsv() {
     let done = 0;
     const tick = msg => { done++; status.textContent = msg; bar.firstElementChild.style.width = `${Math.round(done / steps * 100)}%`; };
     for (const part of chunk(ins, 500)) {
-      const { error } = await sb.from('kb_transactions').insert(part);
+      const { error } = await sb.from('budget_transactions').insert(part);
       if (error) throw error;
       tick(`新しい明細を保存中…`);
     }
     for (const u of plan.updates) {
-      const { error } = await sb.from('kb_transactions').update({ ...u.patch, import_id: imp.id }).eq('id', u.tx.id);
+      const { error } = await sb.from('budget_transactions').update({ ...u.patch, import_id: imp.id }).eq('id', u.tx.id);
       if (error) throw error;
       tick(`更新中…`);
     }
     for (const ids of chunk(plan.missing.map(t => t.id), 200)) {
-      const { error } = await sb.from('kb_transactions').update({ needs_review: true, review_reason: KB.REVIEW_MISSING_IN_CSV }).in('id', ids);
+      const { error } = await sb.from('budget_transactions').update({ needs_review: true, review_reason: Budget.REVIEW_MISSING_IN_CSV }).in('id', ids);
       if (error) throw error;
     }
     if (plan.missing.length) tick('');
@@ -1701,9 +1701,9 @@ async function onXlsxChosen(file) {
   box.innerHTML = '<p class="muted" style="margin-top:12px">読み込み中…</p>';
   try {
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-    const parsed = KB.parseMonthlySheets(wb, sheetToRows);
-    const summary = KB.parseSummarySheet(wb, sheetToRows);
-    for (const r of parsed.rows) Object.assign(r, KB.classify(r, rules, catIndex));
+    const parsed = Budget.parseMonthlySheets(wb, sheetToRows);
+    const summary = Budget.parseSummarySheet(wb, sheetToRows);
+    for (const r of parsed.rows) Object.assign(r, Budget.classify(r, rules, catIndex));
     pendingXlsx = { file: file.name, parsed, summary };
     renderXlsxPreview();
   } catch (e) {
@@ -1779,7 +1779,7 @@ async function commitXlsx() {
     }
     const stats = { sheets: parsed.sheets.length, rows: parsed.rows.length, written: toWrite.length, skipped_edited: skipped.length,
       excluded: toWrite.filter(r => r.status === 'excluded').length, review: toWrite.filter(r => r.needs_review).length, warnings: parsed.warnings.length };
-    const { data: imp, error: e1 } = await sb.from('kb_imports').insert({ user_id: uid, kind: 'sheet_xlsx', filename: file, stats }).select().single();
+    const { data: imp, error: e1 } = await sb.from('budget_imports').insert({ user_id: uid, kind: 'sheet_xlsx', filename: file, stats }).select().single();
     if (e1) throw e1;
     const payload = toWrite.map(r => ({
       user_id: uid, mf_id: r.mf_id, source: 'sheet_import', import_id: imp.id, raw: r.raw,
@@ -1790,13 +1790,13 @@ async function commitXlsx() {
     const parts = chunk(payload, 500);
     for (let i = 0; i < parts.length; i++) {
       status.textContent = `保存中… ${fmt(Math.min((i + 1) * 500, payload.length))} / ${fmt(payload.length)} 件`;
-      const { error } = await sb.from('kb_transactions').upsert(parts[i], { onConflict: 'user_id,mf_id' });
+      const { error } = await sb.from('budget_transactions').upsert(parts[i], { onConflict: 'user_id,mf_id' });
       if (error) throw error;
       bar.firstElementChild.style.width = `${Math.round((i + 1) / parts.length * 100)}%`;
     }
     if (summary) {
       const data = { ...(settings.data || {}), summary, summary_file: file, summary_at: new Date().toISOString() };
-      const { error } = await sb.from('kb_settings').upsert({ user_id: uid, data });
+      const { error } = await sb.from('budget_settings').upsert({ user_id: uid, data });
       if (error) throw error;
     }
     status.textContent = '';
@@ -1829,7 +1829,7 @@ async function rerunRules(quiet = false) {
     const ef = t.edited_fields || [];
     if (ef.includes('category') || ef.includes('status') || ef.includes('review')) continue;
     considered++;
-    const r = KB.classify(t, rules, catIndex);
+    const r = Budget.classify(t, rules, catIndex);
     const patch = { category_id: r.category_id, status: r.status, exclude_reason: r.exclude_reason, needs_review: r.needs_review, review_reason: r.review_reason };
     if (Object.keys(patch).every(k => (t[k] ?? null) === (patch[k] ?? null))) continue;
     const key = JSON.stringify(patch);
@@ -1841,7 +1841,7 @@ async function rerunRules(quiet = false) {
   try {
     for (const { patch, ids } of groups.values()) {
       for (const part of chunk(ids, 200)) {
-        const { error } = await sb.from('kb_transactions').update(patch).in('id', part);
+        const { error } = await sb.from('budget_transactions').update(patch).in('id', part);
         if (error) throw error;
         changed += part.length;
       }
@@ -1863,10 +1863,10 @@ function renderCheck() {
   const body = document.getElementById('check-body');
   const summary = settings.data && settings.data.summary;
   if (!summary) { body.innerHTML = '<p class="muted">まだまとめ表がありません。「取り込み」で Excel を取り込むと、ここで照合できます。</p>'; return; }
-  const rows = KB.compareWithSummary(txs, catById, summary).filter(r => r.items.length);
+  const rows = Budget.compareWithSummary(txs, catById, summary).filter(r => r.items.length);
   const nBad = rows.filter(r => !r.ok).length;
-  const plan = KB.planFill(txs, summary, catIndex, categories);
-  const fills = txs.filter(KB.isFill);
+  const plan = Budget.planFill(txs, summary, catIndex, categories);
+  const fills = txs.filter(Budget.isFill);
   const planKey = p => `${p.mf_id}|${p.amount}`;
   const current = new Set(fills.map(t => `${t.mf_id}|${t.amount}`));
   const upToDate = plan.length === fills.length && plan.every(p => current.has(planKey(p)));
@@ -1902,7 +1902,7 @@ function renderCheck() {
 /* 補完行を作り直す：いまの計画どおりに upsert し、計画にない古い補完行は消す。 */
 async function commitFill() {
   const summary = settings.data && settings.data.summary;
-  const plan = KB.planFill(txs, summary, catIndex, categories);
+  const plan = Budget.planFill(txs, summary, catIndex, categories);
   const btn = document.getElementById('fill-go'); if (btn) btn.disabled = true;
   const st = document.getElementById('fill-status');
   try {
@@ -1913,13 +1913,13 @@ async function commitFill() {
       needs_review: false, review_reason: null,
     }));
     for (const part of chunk(payload, 500)) {
-      const { error } = await sb.from('kb_transactions').upsert(part, { onConflict: 'user_id,mf_id' });
+      const { error } = await sb.from('budget_transactions').upsert(part, { onConflict: 'user_id,mf_id' });
       if (error) throw error;
     }
     const keep = new Set(plan.map(p => p.mf_id));
-    const stale = txs.filter(t => KB.isFill(t) && !keep.has(t.mf_id)).map(t => t.id);
+    const stale = txs.filter(t => Budget.isFill(t) && !keep.has(t.mf_id)).map(t => t.id);
     for (const part of chunk(stale, 200)) {
-      const { error } = await sb.from('kb_transactions').delete().in('id', part);
+      const { error } = await sb.from('budget_transactions').delete().in('id', part);
       if (error) throw error;
     }
     toast(`${plan.length} 件を補完しました${stale.length ? `（古い補完 ${stale.length} 件を削除）` : ''}`);
@@ -1935,11 +1935,11 @@ async function commitFill() {
 function explainMonth(m) {
   const groups = new Map();
   for (const t of txs) {
-    if (KB.yymmOf(t.date) !== m || KB.isFill(t)) continue;
+    if (Budget.yymmOf(t.date) !== m || Budget.isFill(t)) continue;
     const raw = t.raw || {};
     const from = `${raw.大項目 || ''}／${raw.中項目 || ''}`;
     const c = catById.get(t.category_id);
-    const to = t.status === 'excluded' ? `集計対象外（${KB.EXCLUDE_REASONS[t.exclude_reason] || ''}）` : (c ? catLabel(c) : '未設定');
+    const to = t.status === 'excluded' ? `集計対象外（${Budget.EXCLUDE_REASONS[t.exclude_reason] || ''}）` : (c ? catLabel(c) : '未設定');
     if (t.status === 'active' && c && from === catLabel(c)) continue;
     const k = from + '→' + to;
     const g = groups.get(k) || groups.set(k, { from, to, n: 0, sum: 0, memos: new Set() }).get(k);
@@ -2035,11 +2035,11 @@ function ruleEffect(rule) {
   const hits = [], changes = [];
   for (const t of txs) {
     if (t.source === 'manual') continue;
-    if (!KB.matches(rule, t)) continue;
+    if (!Budget.matches(rule, t)) continue;
     hits.push(t);
     const ef = t.edited_fields || [];
     if (ef.includes('category') || ef.includes('status')) continue;
-    const c = KB.classify(t, withRule, catIndex);
+    const c = Budget.classify(t, withRule, catIndex);
     if (c.category_id !== t.category_id || c.status !== t.status) changes.push({ t, c });
   }
   return { hits, changes };
@@ -2070,11 +2070,11 @@ async function saveRule(apply) {
     let saved;
     if (r) {
       const patch = r.purpose === 'import' ? rule : { enabled: rule.enabled };
-      const { error } = await sb.from('kb_rules').update(patch).eq('id', r.id);
+      const { error } = await sb.from('budget_rules').update(patch).eq('id', r.id);
       if (error) throw error;
       Object.assign(r, patch); saved = r;
     } else {
-      const { data, error } = await sb.from('kb_rules').insert({ ...rule, user_id: uid }).select().single();
+      const { data, error } = await sb.from('budget_rules').insert({ ...rule, user_id: uid }).select().single();
       if (error) throw error;
       rules.push(data); saved = data;
     }
@@ -2089,10 +2089,10 @@ async function saveRule(apply) {
 async function applyRule(rule) {
   const groups = new Map();
   for (const t of txs) {
-    if (t.source === 'manual' || !KB.matches(rule, t)) continue;
+    if (t.source === 'manual' || !Budget.matches(rule, t)) continue;
     const ef = t.edited_fields || [];
     if (ef.includes('category') || ef.includes('status')) continue;
-    const c = KB.classify(t, rules, catIndex);
+    const c = Budget.classify(t, rules, catIndex);
     const patch = { category_id: c.category_id, status: c.status, exclude_reason: c.exclude_reason };
     if (c.needs_review && !t.needs_review && !ef.includes('review')) Object.assign(patch, { needs_review: true, review_reason: c.review_reason });
     if (Object.keys(patch).every(k => (t[k] ?? null) === (patch[k] ?? null))) continue;
@@ -2103,7 +2103,7 @@ async function applyRule(rule) {
   let n = 0;
   for (const { patch, ids } of groups.values()) {
     for (const part of chunk(ids, 200)) {
-      const { error } = await sb.from('kb_transactions').update(patch).in('id', part);
+      const { error } = await sb.from('budget_transactions').update(patch).in('id', part);
       if (error) throw error;
       part.forEach(id => Object.assign(txs.find(x => x.id === id), patch));
       n += part.length;
@@ -2115,14 +2115,14 @@ async function deleteRule() {
   const r = ruleEditing && ruleEditing.r;
   if (!r || r.purpose !== 'import') return;
   if (!confirm(`ルール「${r.name}」を削除します。明細のカテゴリはそのまま残ります。`)) return;
-  const { error } = await sb.from('kb_rules').delete().eq('id', r.id);
+  const { error } = await sb.from('budget_rules').delete().eq('id', r.id);
   if (error) { toast('削除に失敗しました: ' + error.message); return; }
   rules = rules.filter(x => x.id !== r.id);
   closeEditor(); renderAll(); toast('ルールを削除しました');
 }
 async function toggleRule(id, on) {
   const r = rules.find(x => x.id === id);
-  const { error } = await sb.from('kb_rules').update({ enabled: on }).eq('id', id);
+  const { error } = await sb.from('budget_rules').update({ enabled: on }).eq('id', id);
   if (error) { toast('保存に失敗しました: ' + error.message); return; }
   r.enabled = on;
   toast(on ? 'ルールを有効にしました' : 'ルールを無効にしました（明細に当て直すには「取り込み」の「読み替えをやり直す」）');
@@ -2131,8 +2131,8 @@ function ruleFromTx() {
   const t = editing && editing.t;
   if (!t) return;
   const c = catById.get(t.category_id);
-  const words = KB.contentKey(t.content).split(' ').filter(w => w.length >= 2 && !/^(支払い|デビット|入|出|振込|カード)$/.test(w));
-  const word = words[0] || KB.contentKey(t.content); // 決まり文句を除いた最初の言葉（多くはお店の名前）
+  const words = Budget.contentKey(t.content).split(' ').filter(w => w.length >= 2 && !/^(支払い|デビット|入|出|振込|カード)$/.test(w));
+  const word = words[0] || Budget.contentKey(t.content); // 決まり文句を除いた最初の言葉（多くはお店の名前）
   closeEditor();
   openRuleEditor(null, {
     name: '', conditions: { content_any: [word], ...(t.amount < 0 ? { sign: 'expense' } : { sign: 'income' }) },
@@ -2151,7 +2151,7 @@ function describeRule(r) {
   if (c.date_before) cond.push(`${c.date_before} より前`);
   if (c.sign) cond.push(c.sign === 'income' ? '入金' : '出金');
   const act = a.type === 'category' ? `→ ${a.major}／${a.minor}${a.review ? '（要確認）' : ''}`
-    : a.type === 'exclude' ? `→ 集計対象外（${KB.EXCLUDE_REASONS[a.reason] || a.reason}）`
+    : a.type === 'exclude' ? `→ 集計対象外（${Budget.EXCLUDE_REASONS[a.reason] || a.reason}）`
     : a.type === 'identity' ? '→ 元のカテゴリが新体系にあればそのまま'
     : '→ 要確認';
   return { cond: cond.join('、') || 'すべて', act };

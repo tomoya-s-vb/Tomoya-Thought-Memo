@@ -1,4 +1,4 @@
-/* kb-charts.js — 家計簿アプリのグラフ部品（ライブラリを使わず SVG で描く）。
+/* budget-charts.js — 家計簿アプリのグラフ部品（ライブラリを使わず SVG で描く）。
    方針（dataviz の決まりごと）：
    - 線は2px、棒は太さ24px以下で先端だけ4px丸め、積み上げの区切りは背景色の2pxのすき間
    - 目盛り線は細く控えめに。y軸は1本だけ
@@ -54,7 +54,7 @@
   function tooltip() {
     if (tip) return tip;
     tip = document.createElement('div');
-    tip.className = 'kb-tip';
+    tip.className = 'chart-tip';
     document.body.appendChild(tip);
     return tip;
   }
@@ -62,13 +62,13 @@
   function showTip(evt, title, rows) {
     const t = tooltip();
     t.replaceChildren();
-    if (title) { const h = document.createElement('div'); h.className = 'kb-tip-title'; h.textContent = title; t.appendChild(h); }
+    if (title) { const h = document.createElement('div'); h.className = 'chart-tip-title'; h.textContent = title; t.appendChild(h); }
     for (const r of rows) {
-      const row = document.createElement('div'); row.className = 'kb-tip-row';
-      const key = document.createElement('span'); key.className = r.line ? 'kb-key-line' : 'kb-key-box';
+      const row = document.createElement('div'); row.className = 'chart-tip-row';
+      const key = document.createElement('span'); key.className = r.line ? 'chart-key-line' : 'chart-key-box';
       if (r.color) key.style.background = r.color; else key.style.visibility = 'hidden';
       const v = document.createElement('b'); v.textContent = r.value;
-      const l = document.createElement('span'); l.className = 'kb-tip-label'; l.textContent = r.label;
+      const l = document.createElement('span'); l.className = 'chart-tip-label'; l.textContent = r.label;
       row.append(key, v, l); t.appendChild(row);
     }
     t.style.display = 'block';
@@ -84,10 +84,10 @@
 
   /* 凡例：棒なら四角、線なら短い線 */
   function legend(container, items, kind) {
-    const box = document.createElement('div'); box.className = 'kb-legend';
+    const box = document.createElement('div'); box.className = 'chart-legend';
     for (const it of items) {
-      const s = document.createElement('span'); s.className = 'kb-legend-item';
-      const k = document.createElement('i'); k.className = (it.kind || kind) === 'line' ? 'kb-key-line' : 'kb-key-box'; k.style.background = it.color;
+      const s = document.createElement('span'); s.className = 'chart-legend-item';
+      const k = document.createElement('i'); k.className = (it.kind || kind) === 'line' ? 'chart-key-line' : 'chart-key-box'; k.style.background = it.color;
       const l = document.createElement('span'); l.textContent = it.name;
       s.append(k, l); box.appendChild(s);
     }
@@ -106,7 +106,7 @@
     for (const v of scale.ticks) {
       const y = plot.y + plot.h - (v - scale.lo) / (scale.hi - scale.lo) * plot.h;
       el('line', { x1: plot.x, x2: plot.x + plot.w, y1: y, y2: y, stroke: v === 0 ? css('--axis') : css('--grid'), 'stroke-width': 1, 'shape-rendering': 'crispEdges' }, g);
-      text(g, plot.x - 6, y + 4, axisYen(v, scale.step), { 'text-anchor': 'end', class: 'kb-num' });
+      text(g, plot.x - 6, y + 4, axisYen(v, scale.step), { 'text-anchor': 'end', class: 'chart-num' });
     }
     return v => plot.y + plot.h - (v - scale.lo) / (scale.hi - scale.lo) * plot.h;
   }
@@ -202,7 +202,7 @@
         acc += x.v;
         const top = k === segs.length - 1;
         const h = Math.max(0, (y0 - y1) - (k > 0 ? GAP : 0));
-        const p = el('path', { d: barPath(xOf(i) - bw / 2, y1, bw, h, 4, top), fill: x.g.color, class: 'kb-mark' }, svg);
+        const p = el('path', { d: barPath(xOf(i) - bw / 2, y1, bw, h, 4, top), fill: x.g.color, class: 'chart-mark' }, svg);
         p.addEventListener('pointermove', evt => showTip(evt, monthTick(m, 0, months), [
           { value: yen(x.v), label: x.g.name, color: x.g.color },
           { value: yen(totals[i]), label: 'この月の支出合計' },
@@ -254,7 +254,7 @@
       if (it.avg != null && it.avg > 0) {
         el('line', { x1: xOf(it.avg), x2: xOf(it.avg), y1: cy - 11, y2: cy + 11, stroke: css('--text'), 'stroke-width': 2 }, svg);
       }
-      text(svg, xOf(Math.max(it.value, it.avg || 0)) + 8, cy + 4, yen(it.value), { fill: css('--text'), class: 'kb-num' });
+      text(svg, xOf(Math.max(it.value, it.avg || 0)) + 8, cy + 4, yen(it.value), { fill: css('--text'), class: 'chart-num' });
       // 当たり判定は行全体。描いたものの上に重ねて、どこを押しても同じ動きにする
       const hitR = el('rect', { x: 0, y: cy - rowH / 2, width: plot.x + plot.w + 84, height: rowH, fill: 'transparent' }, svg);
       const fullName = (it.group ? it.group + '／' : '') + it.label;
@@ -379,5 +379,5 @@
     if (focus != null && focus >= 0) el('circle', { cx: xOf(focus), cy: yOf(values[focus]), r: 4, fill: css('--s1'), stroke: css('--surface'), 'stroke-width': 2 }, svg);
   }
 
-  root.KBCharts = { lineChart, flowChart, stackedColumns, hBars, columns, sparkline, hideTip, yen, monthTick };
+  root.BudgetCharts = { lineChart, flowChart, stackedColumns, hBars, columns, sparkline, hideTip, yen, monthTick };
 })(window);

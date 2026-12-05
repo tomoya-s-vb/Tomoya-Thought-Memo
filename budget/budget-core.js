@@ -1,5 +1,5 @@
-/* kb-core.js — 家計簿アプリの「画面を持たない」処理だけを集めたファイル。
-   ブラウザでは window.KB として、テスト（node）では require() で使う。
+/* budget-core.js — 家計簿アプリの「画面を持たない」処理だけを集めたファイル。
+   ブラウザでは window.Budget として、テスト（node）では require() で使う。
    Supabase にも DOM にも触らないので、ここだけを単体で確かめられる。
 
    主な中身
@@ -12,7 +12,7 @@
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.KB = api;
+  else root.Budget = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
