@@ -68,8 +68,9 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 #app.show { display: block; }
 header { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 18px; padding: 0 20px; height: 52px; }
 header h1 { font-size: 15px; font-weight: 500; white-space: nowrap; }
-nav { display: flex; gap: 2px; flex: 1; }
-nav button { background: none; border: none; padding: 8px 12px; border-radius: 6px; color: var(--text2); }
+nav { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+nav::-webkit-scrollbar { display: none; }
+nav button { background: none; border: none; padding: 8px 12px; border-radius: 6px; color: var(--text2); white-space: nowrap; flex: none; }
 nav button:hover { background: var(--soft); }
 nav button.active { background: var(--text); color: var(--bg); }
 .badge[hidden] { display: none; }
@@ -96,6 +97,8 @@ h3 { font-size: 13px; font-weight: 500; margin: 18px 0 8px; color: var(--text2);
 .warn { color: var(--amber); }
 .bad { color: var(--red); }
 .ok { color: var(--green); }
+.aupay-steps ol { margin: 8px 0 0 20px; line-height: 1.8; }
+#aupay-box p { line-height: 1.7; }
 
 /* 明細一覧 */
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
@@ -234,6 +237,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .menu button { display: block; width: 100%; text-align: left; background: none; border: none; padding: 8px 10px; border-radius: 6px; color: var(--text); }
 .menu button:hover { background: var(--soft); }
 .menu small { display: block; color: var(--text3); font-size: 11px; margin-top: 2px; }
+@media (max-width: 1320px) { #user-email { display: none; } }
 /* ── スマホ（幅 720px 以下） ──
    ヘッダーは「名前＋ボタン」の下にタブを横スクロールで並べる。明細とメモ確認の表はカード状の行にする。
    編集画面は下から出るシート。入力欄は 16px にして、iPhone で入力時に画面が拡大されないようにする。 */
@@ -419,7 +423,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
       <div class="card">
         <h2>メモの確認</h2>
         <p class="muted">
-          MF の CSV から取り込んだ、メモが空の明細です。これまでのメモの付け方から提案を入れてあります。<br>
+          MF の CSV や au PAY のメールから取り込んだ、メモが空の明細です。これまでのメモの付け方から提案を入れてあります。<br>
           提案でよければ <b>Enter</b>（または「承認」）、違えば書き換えて <b>Enter</b>。下の候補ボタンを押すと、そのメモでその場で保存します。保存すると次の行へ進みます。
         </p>
         <div class="summary-line" id="memo-summary" style="margin-top:10px"></div>
@@ -464,6 +468,10 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
     </section>
 
     <section class="view" id="view-import">
+      <div class="card" id="aupay-card">
+        <h2>au PAY（Gmail から自動）</h2>
+        <div id="aupay-box" class="muted">読み込み中…</div>
+      </div>
       <div class="card">
         <h2>MF の CSV を取り込む（毎月）</h2>
         <p class="muted">
@@ -597,6 +605,7 @@ async function enterApp(user) {
   try {
     await ensureDefaults();
     await loadAll();
+    await processInbox();
     document.getElementById('loading').style.display = 'none';
     showView(txs.length ? 'dash' : 'import');
     if (txs.length && (defaultsAdded.rules || defaultsAdded.categories)) {
@@ -692,7 +701,7 @@ function renderAll() {
   if (view === 'memo') renderMemo();
   if (view === 'settle') renderSettle();
   if (view === 'list' || view === 'review') renderList();
-  if (view === 'import') renderImportHistory();
+  if (view === 'import') { renderImportHistory(); renderAuPayBox(); }
   if (view === 'check') renderCheck();
   if (view === 'master') renderMaster();
 }
@@ -869,7 +878,7 @@ function backupStamp() {
   const d = new Date(), p = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
 }
-const EXCLUDE_LABEL = { transfer: '振替', not_target: '計算対象外', charge: 'チャージ', settled: '精算済み', manual: '手で除外' };
+const EXCLUDE_LABEL = { transfer: '振替', not_target: '計算対象外', charge: 'チャージ', settled: '精算済み', manual: '手で除外', duplicate: '自動取得と重複' };
 function txRowsForExport() {
   return txs.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0).map(t => {
     const c = t.category_id ? catById.get(t.category_id) : null;
@@ -1578,6 +1587,122 @@ async function approveMemoSuggestions(onlyHigh) {
   renderMemo();
 }
 
+/* ── 自動取得の受け口（au PAY の利用通知メール） ──
+   Gmail のスクリプトが budget_inbox にメール本文を送ってくる。アプリを開いたときにまだの分を読み、
+   過去の同じお店の記録からカテゴリを付けて明細にする（決めきれないものは要確認、メモは「メモ確認」へ）。 */
+async function processInbox() {
+  try {
+    const { data: items, error } = await sb.from('budget_inbox').select('id,ext_id,body,received_at').is('processed_at', null).order('received_at').limit(500);
+    if (error) throw error;
+    if (!items.length) return;
+    const plan = Budget.planAuPayInbox(items, txs, rules, catIndex, categories);
+    const review = plan.inserts.filter(r => r.needs_review).length;
+    if (plan.inserts.length) {
+      const dates = plan.inserts.map(r => r.date).sort();
+      const { data: imp, error: e1 } = await sb.from('budget_imports').insert({ user_id: uid, kind: 'aupay_mail', filename: 'au PAY の利用通知メール',
+        stats: { from: dates[0], to: dates[dates.length - 1], inserted: plan.inserts.length, written: plan.inserts.length, review, skipped_edited: 0 } }).select().single();
+      if (e1) throw e1;
+      const rows = plan.inserts.map(r => ({
+        user_id: uid, mf_id: r.mf_id, source: 'aupay_mail', import_id: imp.id, raw: r.raw,
+        date: r.date, content: r.content, amount: r.amount, account: r.account, memo: '',
+        category_id: r.category_id, status: r.status, exclude_reason: r.exclude_reason,
+        needs_review: r.needs_review, review_reason: r.review_reason, memo_checked: r.memo_checked,
+      }));
+      // 2台で同時に開いても二重にならないよう、同じ明細はそのまま（上書きしない）
+      for (const part of chunk(rows, 500)) {
+        const { error: e2 } = await sb.from('budget_transactions').upsert(part, { onConflict: 'user_id,mf_id', ignoreDuplicates: true });
+        if (e2) throw e2;
+      }
+    }
+    const now = new Date().toISOString();
+    const byResult = new Map();
+    for (const d of plan.done) { if (!byResult.has(d.result)) byResult.set(d.result, []); byResult.get(d.result).push(d.id); }
+    for (const [result, ids] of byResult) for (const part of chunk(ids, 200)) {
+      const { error: e3 } = await sb.from('budget_inbox').update({ processed_at: now, result }).in('id', part);
+      if (e3) throw e3;
+    }
+    if (plan.inserts.length) {
+      await loadAll();
+      toast(`au PAY のメールから ${fmt(plan.inserts.length)} 件を明細にしました${review ? `（要確認 ${fmt(review)} 件）` : ''}`);
+    }
+  } catch (e) {
+    console.error('inbox', e);
+    toast('au PAY のメールを取り込めませんでした: ' + (e.message || e));
+  }
+}
+
+/* 連携の状態と、Gmail に置くスクリプト（鍵入り）を出す */
+let newIngestToken = null; // 作った直後だけ持つ（保存はハッシュだけ）
+async function renderAuPayBox() {
+  const box = document.getElementById('aupay-box');
+  try {
+    const [{ data: toks, error: e1 }, { data: recent, error: e2 }, { count: pending, error: e3 }] = await Promise.all([
+      sb.from('budget_ingest_tokens').select('id,label,created_at,last_used_at').order('created_at', { ascending: false }),
+      sb.from('budget_inbox').select('id,received_at,subject,result,processed_at').order('received_at', { ascending: false }).limit(8),
+      sb.from('budget_inbox').select('id', { count: 'exact', head: true }).is('processed_at', null),
+    ]);
+    if (e1 || e2 || e3) throw (e1 || e2 || e3);
+    const when = v => v ? new Date(v).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+    let script = '';
+    if (newIngestToken) {
+      const res = await fetch('gas/aupay-mail.gs', { cache: 'no-store' });
+      script = (await res.text()).replace('__TOKEN__', newIngestToken);
+    }
+    box.innerHTML = `
+      <p>au PAY を使うたびに届く利用通知メール（Gmail）を、自動で明細にします。Gmail に小さなスクリプトを置くと 15 分ごとにメールを送ってきて、このアプリを開いたときに明細になります。
+        カテゴリは同じお店の過去の記録から付け、決めきれないものは「要確認」、メモは「メモ確認」に回ります。</p>
+      ${toks.length ? `<table style="max-width:640px;margin-top:10px"><thead><tr><th>連携用の鍵</th><th>作った日</th><th>最後に届いた</th><th></th></tr></thead><tbody>
+        ${toks.map(t => `<tr><td>${esc(t.label || '鍵')}</td><td>${esc(when(t.created_at))}</td><td>${t.last_used_at ? esc(when(t.last_used_at)) : '<span class="warn">まだ届いていません</span>'}</td>
+          <td><button class="ghost" onclick="deleteIngestToken('${t.id}')">消す</button></td></tr>`).join('')}</tbody></table>` : ''}
+      ${newIngestToken ? `
+        <div class="aupay-steps">
+          <p class="ok" style="margin-top:12px">鍵を作りました。下のスクリプトには鍵が入っています。この画面を閉じると、もう表示できません（そのときは鍵を作り直してください）。</p>
+          <ol>
+            <li><a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">Google Apps Script で新しいプロジェクトを作る</a>（au PAY のメールを受け取っている Google アカウントで）</li>
+            <li>最初からある中身を消して、下のスクリプトを全部貼り付け、保存する</li>
+            <li>上の関数の選択で <b>setup</b> を選んで「実行」する。Gmail を読む許可を求められたら許可する
+              （「このアプリは Google で確認されていません」と出たら「詳細」→「（安全ではないページ）に移動」。自分で作ったスクリプトなので大丈夫です）</li>
+            <li>このアプリを開き直すと、直近 60 日分の au PAY のメールが明細になります（MF から取り込み済みのものは読み飛ばします）</li>
+          </ol>
+          <div style="display:flex;gap:8px;margin:8px 0"><button class="primary" onclick="copyGasScript()">スクリプトをコピー</button><span class="muted" id="gas-copied"></span></div>
+          <textarea id="gas-script" readonly spellcheck="false" style="width:100%;height:220px;font-family:var(--mono);font-size:11px">${esc(script)}</textarea>
+        </div>` : `<div style="margin-top:12px"><button class="${toks.length ? 'ghost' : 'primary'}" onclick="createIngestToken()">${toks.length ? '鍵を作り直す（スクリプトをもう一度出す）' : '連携を始める（鍵とスクリプトを作る）'}</button></div>`}
+      <h3 style="margin-top:16px">最近届いたメール${pending ? `（未処理 ${fmt(pending)} 件）` : ''}</h3>
+      ${recent.length ? `<table style="max-width:640px"><tbody>${recent.map(r => `<tr><td style="white-space:nowrap">${esc(when(r.received_at))}</td><td>${esc(r.result || '未処理')}</td></tr>`).join('')}</tbody></table>`
+        : '<p>まだ届いていません。</p>'}
+      ${pending ? `<button class="ghost" style="margin-top:8px" onclick="processInbox().then(renderAll)">いま取り込む</button>` : ''}`;
+  } catch (e) {
+    box.innerHTML = `<span class="bad">連携の状態を読めませんでした: ${esc(e.message || e)}</span>`;
+  }
+}
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function createIngestToken() {
+  const { data: old } = await sb.from('budget_ingest_tokens').select('id');
+  if (old && old.length && !confirm('新しい鍵を作ると、今の鍵は使えなくなります。Gmail のスクリプトの TOKEN も新しいものに貼り替えてください。よろしいですか？')) return;
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const { error } = await sb.from('budget_ingest_tokens').insert({ user_id: uid, label: 'Gmail（au PAY）', token_hash: await sha256Hex(token) });
+  if (error) { toast('鍵を作れませんでした: ' + error.message); return; }
+  if (old && old.length) await sb.from('budget_ingest_tokens').delete().in('id', old.map(t => t.id));
+  newIngestToken = token;
+  renderAuPayBox();
+}
+async function deleteIngestToken(id) {
+  if (!confirm('この鍵を消すと、Gmail のスクリプトからは送れなくなります。よろしいですか？')) return;
+  const { error } = await sb.from('budget_ingest_tokens').delete().eq('id', id);
+  if (error) { toast('消せませんでした: ' + error.message); return; }
+  newIngestToken = null;
+  renderAuPayBox();
+}
+async function copyGasScript() {
+  const ta = document.getElementById('gas-script');
+  try { await navigator.clipboard.writeText(ta.value); } catch (e) { ta.select(); document.execCommand('copy'); }
+  document.getElementById('gas-copied').textContent = 'コピーしました';
+}
+
 /* ── MF の CSV 取り込み（毎月） ──
    ファイルを選ぶと、既にある明細と ID で突き合わせた結果を見せる。「取り込む」を押すまで保存しない。 */
 let pendingCsv = null;
@@ -1628,7 +1753,7 @@ function renderCsvPreview() {
     </div>
     <table style="max-width:720px;margin-top:6px"><tbody>
       <tr><td>新しく足す明細</td><td class="num"><b>${fmt(ins.length)}</b> 件</td>
-        <td class="muted">うち集計対象 ${fmt(insActive.length)} 件（出金 ${yen(sumOut)}・入金 ${yen(sumIn)}）、対象外 ${fmt(insExcluded.length)} 件、要確認 <span class="${insReview.length ? 'warn' : ''}">${fmt(insReview.length)}</span> 件${plan.dupManual ? `（うち手入力と同じかもしれない明細 <span class="warn">${fmt(plan.dupManual)}</span> 件）` : ''}</td></tr>
+        <td class="muted">うち集計対象 ${fmt(insActive.length)} 件（出金 ${yen(sumOut)}・入金 ${yen(sumIn)}）、対象外 ${fmt(insExcluded.length)} 件、要確認 <span class="${insReview.length ? 'warn' : ''}">${fmt(insReview.length)}</span> 件${plan.dupManual ? `（うち手入力と同じかもしれない明細 <span class="warn">${fmt(plan.dupManual)}</span> 件）` : ''}${plan.dupAuto ? `。au PAY のメールから取り込み済みの ${fmt(plan.dupAuto)} 件は、二重にならないよう対象外にします` : ''}</td></tr>
       <tr><td>内容が変わったので更新する明細</td><td class="num"><b>${fmt(plan.updates.length)}</b> 件</td>
         <td class="muted">${plan.keptEdited ? `うち ${fmt(plan.keptEdited)} 件は手で直したカテゴリなどをそのまま残します` : ''}</td></tr>
       <tr><td>取り込み済みで変わらない明細</td><td class="num">${fmt(plan.unchanged)} 件</td><td class="muted">何もしません</td></tr>
@@ -1816,7 +1941,7 @@ async function commitXlsx() {
 function renderImportHistory() {
   document.getElementById('import-history').innerHTML = imports.length ? `<table>
     <thead><tr><th>日時</th><th>種類</th><th>ファイル</th><th class="num">保存</th><th class="num">要確認</th><th class="num">上書きせず</th></tr></thead>
-    <tbody>${imports.map(i => `<tr><td>${esc(new Date(i.created_at).toLocaleString('ja-JP'))}</td><td>${i.kind === 'sheet_xlsx' ? '過去分 Excel' : 'MF CSV' + (i.stats.from ? `（${esc(i.stats.from.slice(0, 7))}${i.stats.to && i.stats.to.slice(0, 7) !== i.stats.from.slice(0, 7) ? '〜' + esc(i.stats.to.slice(0, 7)) : ''}）` : '')}</td>
+    <tbody>${imports.map(i => `<tr><td>${esc(new Date(i.created_at).toLocaleString('ja-JP'))}</td><td>${i.kind === 'aupay_mail' ? 'au PAY メール' : i.kind === 'sheet_xlsx' ? '過去分 Excel' : 'MF CSV' + (i.stats.from ? `（${esc(i.stats.from.slice(0, 7))}${i.stats.to && i.stats.to.slice(0, 7) !== i.stats.from.slice(0, 7) ? '〜' + esc(i.stats.to.slice(0, 7)) : ''}）` : '')}</td>
       <td>${esc(i.filename || '')}</td><td class="num">${fmt(i.stats.written)}</td><td class="num">${fmt(i.stats.review)}</td><td class="num">${fmt(i.stats.skipped_edited)}</td></tr>`).join('')}</tbody></table>` : 'まだ取り込みはありません。';
 }
 

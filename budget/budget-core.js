@@ -115,6 +115,7 @@
     charge: 'チャージ',
     settled: '精算で相殺',
     manual: '手動で除外',
+    duplicate: '自動取得と重複',
   };
 
   /* ── 小さな道具 ── */
@@ -417,6 +418,8 @@
     // 金額が同じで日付が3日以内なら同じかもしれないので、CSV 側の行を要確認にする（1件の手入力につき1行まで）
     const manualPool = existingTxs.filter(t => t.source === 'manual' && t.status === 'active' && !String(t.mf_id).startsWith('fill:'));
     const usedManual = new Set();
+    const autoPool = existingTxs.filter(t => t.source === 'aupay_mail' && t.status === 'active');
+    const usedAuto = new Set();
     const dayDiff = (a, b) => Math.abs((Date.parse(a) - Date.parse(b)) / 86400000);
     for (const r of csvRows) {
       const t = byId.get(r.mf_id);
@@ -427,6 +430,13 @@
         row.memo_checked = !(row.status === 'active' && !norm(r.memo));
         if (sheetMonths.has(yymmOf(r.date)) && row.status === 'active' && !row.needs_review) {
           row.needs_review = true; row.review_reason = REVIEW_NEW_IN_SHEET_MONTH;
+        }
+        // 移行期間：au PAY のメールから自動で取り込んだ明細と同じ行は、二重に数えないよう対象外にする
+        const auto = row.status === 'active' && autoPool.find(t => !usedAuto.has(t.id) && sameAutoTx(t, r));
+        if (auto) {
+          usedAuto.add(auto.id);
+          Object.assign(row, { status: 'excluded', exclude_reason: 'duplicate', needs_review: false, review_reason: null, memo_checked: true });
+          plan.dupAuto = (plan.dupAuto || 0) + 1;
         }
         if (row.status === 'active') {
           const m = manualPool.find(t => !usedManual.has(t.id) && t.amount === r.amount && dayDiff(t.date, r.date) <= 3);
@@ -459,10 +469,107 @@
       plan.updates.push({ tx: t, patch, diff: realDiff });
     }
     for (const t of existingTxs) {
-      if (t.source === 'manual' || String(t.mf_id).startsWith('local:')) continue;
+      if (!(t.source === 'mf_csv' || t.source === 'sheet_import') || String(t.mf_id).startsWith('local:')) continue;
       if (t.date < plan.from || t.date > plan.to || csvIds.has(t.mf_id)) continue;
       if (t.needs_review || (t.edited_fields || []).includes('review')) continue;
       plan.missing.push(t);
+    }
+    return plan;
+  }
+
+  /* ── au PAY の利用通知メール ──
+     Gmail のスクリプトが送ってきたメール本文を読み、明細にする。
+     本文は「■見出し」の次の行に値が来る形（全角スペースで字下げ）。
+     例：■利用店舗／ローソン…／■種別／支払／■利用日時／2026年10月21日(水) 21:27:37／■支払金額／190円／■伝票番号／2000… */
+  const AUPAY_ACCOUNT = 'au PAY（コード支払/プリペイドカード）';
+  function parseAuPayMail(body) {
+    const sec = {};
+    let cur = null;
+    for (const line of String(body || '').replace(/\r/g, '').split('\n')) {
+      const s = line.normalize('NFKC').trim();
+      const m = s.match(/^■\s*(.+)$/);
+      if (m) { cur = m[1].trim(); sec[cur] = []; continue; }
+      if (cur && s) sec[cur].push(s);
+    }
+    const first = k => (sec[k] || []).find(v => !/^(問合先|問い合わせ先|お問い合わせ)/.test(v)) || '';
+    const kind = first('種別');
+    const amtKey = Object.keys(sec).find(k => /金額/.test(k) && !/残高/.test(k));
+    const amount = amtKey ? parseInt(first(amtKey).replace(/[^0-9]/g, ''), 10) : NaN;
+    const dm = first('利用日時').match(/(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日[^0-9]*(\d{1,2}:\d{2}(?::\d{2})?)?/);
+    if (!kind || !dm || !Number.isFinite(amount)) return null;
+    const p2 = n => String(n).padStart(2, '0');
+    const bal = parseInt(first('決済後残高').replace(/[^0-9]/g, ''), 10);
+    return {
+      kind, store: first('利用店舗'), amount,
+      date: `${dm[1]}-${p2(dm[2])}-${p2(dm[3])}`, time: dm[4] || '',
+      slip: first('伝票番号').replace(/\s/g, ''), balance: Number.isFinite(bal) ? bal : null,
+    };
+  }
+  function sameAutoTx(a, b) {
+    return a.amount === b.amount && Math.abs(daysBetween(a.date, b.date)) <= 1 && contentKey(a.content) === contentKey(b.content);
+  }
+  /* 内容ごとに、これまで付けたカテゴリを数える（自動取得の明細のカテゴリ決めに使う） */
+  function buildCategoryHistory(transactions) {
+    const m = new Map();
+    for (const t of transactions) {
+      if (t.status !== 'active' || !t.category_id || isFill(t)) continue;
+      const k = contentKey(t.content);
+      if (!k) continue;
+      if (!m.has(k)) m.set(k, new Map());
+      const c = m.get(k);
+      c.set(t.category_id, (c.get(t.category_id) || 0) + 1);
+    }
+    return m;
+  }
+  /* 内容が同じ過去の明細でいちばん多いカテゴリ。6割以上なら「決まり」、それ未満なら候補だけ */
+  function suggestCategory(history, content) {
+    const c = history.get(contentKey(content));
+    if (!c) return null;
+    const list = [...c.entries()].sort((a, b) => b[1] - a[1]);
+    const total = list.reduce((s, x) => s + x[1], 0);
+    return { category_id: list[0][0], n: list[0][1], total, sure: list[0][1] / total >= 0.6 };
+  }
+  const REVIEW_AUTO_NEW = '自動取得：はじめての内容なので、カテゴリを決めてください';
+  const REVIEW_AUTO_UNSURE = '自動取得：過去の記録でカテゴリが分かれています。合っているか確かめてください';
+  /* items: budget_inbox の行（source='aupay_mail'）。categories はカテゴリ表。
+     返すもの：inserts（明細にする行）と done（受け口の各行の結果）。 */
+  function planAuPayInbox(items, existingTxs, rules, catIndex, categories) {
+    const catById = new Map(categories.map(c => [c.id, c]));
+    const history = buildCategoryHistory(existingTxs);
+    const byMfId = new Set(existingTxs.map(t => t.mf_id));
+    const others = existingTxs.filter(t => t.source !== 'aupay_mail' && String(t.account).startsWith('au PAY'));
+    const usedOthers = new Set();
+    const plan = { inserts: [], done: [] };
+    for (const it of items) {
+      const p = parseAuPayMail(it.body);
+      if (!p) { plan.done.push({ id: it.id, result: '明細の形ではないメール（読み飛ばし）' }); continue; }
+      const mf_id = 'aupay:' + (p.slip || it.ext_id);
+      if (byMfId.has(mf_id)) { plan.done.push({ id: it.id, result: '取り込み済み' }); continue; }
+      byMfId.add(mf_id);
+      const isPay = /支払/.test(p.kind), isCharge = /チャージ/.test(p.kind), isBack = /返金|取消|取り消し|キャンセル/.test(p.kind);
+      const amount = (isCharge || isBack) ? p.amount : -p.amount;
+      const content = `${isPay ? '支払い' : p.kind}${p.store ? ' ' + p.store : ''}`;
+      const base = { mf_id, date: p.date, content, amount, account: AUPAY_ACCOUNT, memo: '' };
+      // MF の CSV で同じ明細がもう入っていれば、足さない
+      const dup = others.find(t => !usedOthers.has(t.id) && sameAutoTx(t, base));
+      if (dup) { usedOthers.add(dup.id); plan.done.push({ id: it.id, result: 'MF から取り込み済みの明細と同じ（読み飛ばし）' }); continue; }
+      const sug = isCharge ? null : suggestCategory(history, p.store ? '支払い ' + p.store : content); // 返金も元のお店のカテゴリで
+      const cat = sug && catById.get(sug.category_id);
+      const raw = {
+        自動取得: 'au PAY メール', 種別: p.kind, 利用店舗: p.store, 利用日時: `${p.date} ${p.time}`.trim(), 伝票番号: p.slip,
+        決済後残高: p.balance, 大項目: cat ? cat.major : '未分類', 中項目: cat ? cat.minor : '未分類',
+      };
+      const row = { ...base, raw };
+      const c = classify(row, rules, catIndex);
+      Object.assign(row, { category_id: c.category_id, status: c.status, exclude_reason: c.exclude_reason, needs_review: c.needs_review, review_reason: c.review_reason });
+      if (isCharge) Object.assign(row, { status: 'excluded', exclude_reason: 'charge', needs_review: false, review_reason: null });
+      else if (isBack) Object.assign(row, { needs_review: true, review_reason: `自動取得：${p.kind}。元の支払いと合わせて確かめてください` });
+      else if (!isPay) Object.assign(row, { needs_review: true, review_reason: `自動取得：はじめて見る種別「${p.kind}」です。金額の向きとカテゴリを確かめてください` });
+      else if (!row.category_id) Object.assign(row, { needs_review: true, review_reason: REVIEW_AUTO_NEW });
+      else if (!sug.sure) Object.assign(row, { needs_review: true, review_reason: REVIEW_AUTO_UNSURE });
+      row.memo_checked = row.status !== 'active';
+      plan.inserts.push(row);
+      plan.done.push({ id: it.id, result: '明細に取り込み', mf_id });
     }
     return plan;
   }
@@ -801,6 +908,7 @@
     classify, matches, buildCatIndex, catKey, monthlyTotals, compareWithSummary, summaryStyleTotals, planFill, isFill, yymmOf,
     decodeCsvBytes, parseCsv, parseMfCsvFiles, planCsvImport, REVIEW_MISSING_IN_CSV, REVIEW_DUP_MANUAL,
     contentKey, buildMemoIndex, suggestMemo,
+    AUPAY_ACCOUNT, parseAuPayMail, planAuPayInbox, buildCategoryHistory, suggestCategory,
     tatekaeKind, tatekaeLists, suggestSettlements, settlementTotals,
     VIZ_GROUPS, vizGroupOf, monthRange, dashboardData,
   };
