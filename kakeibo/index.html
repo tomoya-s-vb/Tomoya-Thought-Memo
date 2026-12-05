@@ -2,7 +2,11 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141412" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kakeibo">
 <title>Tomoya Kakeibo</title>
 <link rel="preconnect" href="https://itvumfppblhirvbuynwt.supabase.co">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,7 +16,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="kb-core.js?v=10"></script>
-<script src="kb-charts.js?v=2"></script>
+<script src="kb-charts.js?v=3"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /* 色と文字はメモアプリと同じ */
@@ -41,9 +45,10 @@
     --g1: #b5b2aa; --g2: #77746d;
   }
 }
+html { -webkit-tap-highlight-color: transparent; }
 html, body { min-height: 100%; font-family: var(--sans); background: var(--bg); color: var(--text); font-size: 14px; }
 button, select, input, textarea { font-family: var(--sans); font-size: 13px; color: var(--text); }
-button { cursor: pointer; }
+button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 
 /* ログイン */
 #login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
@@ -194,6 +199,7 @@ tr.clickable { cursor: pointer; }
 .kpi .lbl { font-family: var(--mono); font-size: 11px; color: var(--text3); letter-spacing: .05em; }
 .kpi .val { font-family: var(--mono); font-size: 24px; margin: 4px 0 2px; }
 .kpi .sub { font-size: 12px; color: var(--text2); font-family: var(--mono); line-height: 1.6; }
+.nw { white-space: nowrap; display: inline-block; }
 .kpi .spark { margin-top: 6px; height: 32px; }
 .card-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
 .card-head h2 { margin: 4px 0; }
@@ -224,6 +230,87 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .menu button { display: block; width: 100%; text-align: left; background: none; border: none; padding: 8px 10px; border-radius: 6px; color: var(--text); }
 .menu button:hover { background: var(--soft); }
 .menu small { display: block; color: var(--text3); font-size: 11px; margin-top: 2px; }
+/* ── スマホ（幅 720px 以下） ──
+   ヘッダーは「名前＋ボタン」の下にタブを横スクロールで並べる。明細とメモ確認の表はカード状の行にする。
+   編集画面は下から出るシート。入力欄は 16px にして、iPhone で入力時に画面が拡大されないようにする。 */
+@media (max-width: 720px) {
+  header { flex-wrap: wrap; height: auto; padding: 8px 12px 0; gap: 6px 10px; }
+  header h1 { font-size: 14px; flex: 1; }
+  #user-email { display: none; }
+  .hdr-right { gap: 6px; }
+  .hdr-right .ghost { padding: 5px 9px; font-size: 12px; }
+  nav { order: 3; flex: 0 0 100%; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; gap: 4px; -webkit-overflow-scrolling: touch; }
+  nav::-webkit-scrollbar { display: none; }
+  nav button { flex: none; white-space: nowrap; padding: 7px 11px; font-size: 13px; }
+  main { padding: 12px; }
+  .card { padding: 14px 14px; border-radius: 10px; }
+  .card-head .muted { flex-basis: 100%; }
+  input:not([type=checkbox]):not([type=radio]), select, textarea { font-size: 16px !important; }
+  .toolbar { gap: 6px; }
+  .toolbar select { flex: 1 1 40%; min-width: 0; }
+  .toolbar input[type=search] { flex: 1 1 100%; width: auto; }
+  .toolbar > .muted { display: none; }
+  .toolbar > span[style*="flex:1"] { display: none; }
+  #bulkbar, #settle-bar { top: var(--hdr-h, 52px); }
+  #bulkbar select, #settle-bar input { flex: 1 1 100%; width: auto; }
+  .kpis, .kpis.four { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kpi { padding: 12px; }
+  .kpi .val { font-size: 19px; }
+  .kpi .sub { font-size: 11px; }
+  .card > table, .card .scroll, #check-body, #import-history, #rules-table, #cat-table { overflow-x: auto; }
+  .menu { position: fixed; left: 12px; right: 12px; top: auto; min-width: 0; }
+  .drop { padding: 16px 10px; }
+  .drop input[type=file] { max-width: 100%; font-size: 13px !important; }
+  .card .ghost, .card .primary { max-width: 100%; white-space: normal; }
+  /* 照合・取り込み・カテゴリ・ルールの表は、詰めずに横スクロールで見る */
+  #view-master .card, #view-check .card, #view-import .card { overflow-x: auto; }
+  #view-master table, #view-check table, #view-import table { min-width: 560px; }
+  #view-import .drop, #view-import .progress { min-width: 0; }
+
+  /* 明細：1件を数行のカードに */
+  .tx-table thead { display: none; }
+  .tx-table, .tx-table tbody { display: block; }
+  .tx-table tr { display: grid; grid-template-columns: 30px 46px 1fr auto; column-gap: 6px; row-gap: 3px; padding: 10px 4px; border-bottom: 1px solid var(--border); }
+  .tx-table td { border: none; padding: 0; min-width: 0; }
+  .tx-table td:empty { display: none; }
+  .tx-table td:nth-child(1) { grid-row: 1 / span 4; padding-top: 2px; }
+  .tx-table td:nth-child(2) { grid-column: 2; font-size: 12px; color: var(--text2); padding-top: 2px; }
+  .tx-table td:nth-child(3) { grid-column: 3; max-width: none; overflow-wrap: anywhere; }
+  .tx-table td:nth-child(4) { grid-column: 4; }
+  .tx-table td:nth-child(5) { grid-column: 2 / span 3; grid-row: 3; font-size: 11px; color: var(--text3); font-family: var(--mono); }
+  .tx-table td:nth-child(6) { grid-column: 2 / span 3; grid-row: 2; font-size: 12px; color: var(--text2); }
+  .tx-table td:nth-child(7) { grid-column: 2 / span 3; font-size: 12px; }
+  .tx-table td:nth-child(8) { grid-column: 2 / span 3; }
+  .tx-table td[colspan] { grid-column: 1 / -1; grid-row: auto; }
+  .tx-table tr.review { box-shadow: inset 3px 0 0 var(--amber); }
+  .tx-table tr.review td:first-child { box-shadow: none; }
+  .tx-table tr:hover td { background: none; }
+
+  /* メモ確認：1件をカードに（日付・内容・金額 → カテゴリ → メモ入力 → 承認） */
+  .memo-table thead { display: none; }
+  .memo-table, .memo-table tbody { display: block; }
+  .memo-table tr { display: grid; grid-template-columns: auto 1fr auto; column-gap: 6px; row-gap: 6px; padding: 12px 4px; border-bottom: 1px solid var(--border); }
+  .memo-table td { border: none; padding: 0; min-width: 0; }
+  .memo-table td:nth-child(1) { font-size: 12px; color: var(--text2); }
+  .memo-table td:nth-child(4) { display: none; }
+  .memo-table td:nth-child(5) { grid-column: 1 / -1; font-size: 12px; color: var(--text2); }
+  .memo-table td:nth-child(6), .memo-table td:nth-child(7) { grid-column: 1 / -1; }
+  .memo-table td[colspan] { grid-column: 1 / -1; }
+  .memo-line { flex-wrap: wrap; }
+  .memo-in { flex: 1; width: auto; min-width: 0; }
+  .memo-op .memo-save { width: 100%; padding: 9px; }
+  .chip { padding: 5px 11px; font-size: 12px; }
+
+  /* 立替精算の組み合わせ候補は縦に並べる */
+  .settle-pair { flex-direction: column; gap: 8px; }
+
+  /* 編集画面：下から出るシート */
+  #editor { top: auto; bottom: 0; left: 0; transform: none; width: 100vw; max-width: none; max-height: 92vh; border-radius: 14px 14px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .ed-actions { flex-wrap: wrap; position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom)); z-index: 1; background: var(--surface); margin: 12px -16px 0; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
+  .ed-actions .primary { flex: 1 1 100%; padding: 11px; font-size: 15px; }
+  .ed-actions > .muted { display: none; }
+  #toast { bottom: calc(20px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); }
+}
 </style>
 </head>
 <body>
@@ -312,7 +399,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
         <button class="ghost" onclick="clearSelection()">選択を解除</button>
       </div>
       <div class="card" style="padding:4px 8px">
-        <table>
+        <table class="tx-table">
           <thead><tr>
             <th><input type="checkbox" id="check-all" onchange="toggleAll(this.checked)"></th>
             <th>日付</th><th>内容</th><th class="num">金額</th><th>口座</th><th>カテゴリ</th><th>メモ</th><th>状態</th>
@@ -474,6 +561,8 @@ function toast(msg) {
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
 }
+/* スマホなど指で操作する端末では、自動で入力欄にフォーカスしない（キーボードが画面をふさぐため） */
+function isTouch() { return matchMedia('(pointer: coarse)').matches; }
 function kindLabel(k) { return k === 'income' ? '収入' : k === 'saving' ? '貯蓄・投資' : '支出'; }
 function catLabel(c) { return c ? `${c.major}／${c.minor}` : '未設定'; }
 /* 「au PAY（コード支払/プリペイドカード）」のような長い口座名は、表ではかっこ書きを省く */
@@ -499,6 +588,7 @@ async function enterApp(user) {
   document.getElementById('user-email').textContent = user.email || '';
   document.getElementById('login-screen').classList.add('hide');
   document.getElementById('app').classList.add('show');
+  syncHeaderHeight();
   try {
     await ensureDefaults();
     await loadAll();
@@ -574,6 +664,10 @@ function showView(v) {
   view = v;
   if (window.KBCharts) KBCharts.hideTip();
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  // スマホではタブが横スクロールなので、選んだタブを見える位置に
+  const tab = document.querySelector(`nav button[data-view="${v}"]`);
+  if (tab && tab.parentElement.scrollWidth > tab.parentElement.clientWidth) tab.scrollIntoView({ block: 'nearest', inline: 'center' });
+  syncHeaderHeight();
   const panel = (v === 'review') ? 'list' : v;
   document.querySelectorAll('section.view').forEach(s => s.classList.toggle('show', s.id === 'view-' + panel));
   if (v === 'review') { filters.status = 'review'; filters.month = 'all'; }
@@ -655,7 +749,7 @@ function drawDash(body) {
   document.getElementById('d-range').value = dash.range;
   document.getElementById('d-tatekae').checked = dash.tatekae;
   document.getElementById('d-table-btn').textContent = dash.table ? 'グラフで見る' : '表で見る';
-  document.getElementById('d-focus').innerHTML = M.slice().reverse().map(m => `<option value="${m}">注目する月：${monthLabel(m)}</option>`).join('');
+  document.getElementById('d-focus').innerHTML = M.slice().reverse().map(m => `<option value="${m}">注目：${monthLabel(m)}</option>`).join('');
   document.getElementById('d-focus').value = dash.focus;
 
   // 中項目ごと（注目する月の額と期間の月平均）
@@ -676,7 +770,7 @@ function drawDash(body) {
     const sign = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + '¥' + Math.abs(Math.round(n)).toLocaleString('ja-JP');
     return `<div class="kpi"><div class="lbl">${lbl}（${monthLabel(dash.focus)}）</div>
       <div class="val">${yen(v)}</div>
-      <div class="sub">${diff == null ? '前月なし' : '前月比 ' + sign(diff)}　期間の月平均 ${yen(Math.round(avg(arr)))}</div>
+      <div class="sub"><span class="nw">${diff == null ? '前月なし' : '前月比 ' + sign(diff)}</span>　<span class="nw">期間の月平均 ${yen(Math.round(avg(arr)))}</span></div>
       <div class="spark" id="${id}"></div></div>`;
   };
   const tatekaeNote = dash.tatekae ? '立替払いを含めています。' : '立替払い（あとで戻ってくるお金）は除いています。';
@@ -747,6 +841,11 @@ function renderDashTables(d, catItems, fi) {
     M.map((m, i) => `<tr class="${i === fi ? 'focus' : ''}"><td>${monthLabel(m)}</td><td class="num">${yen(sel.values[i])}</td></tr>`).reverse().join('') + '</tbody></table></div>' : '';
   ['sp-inc', 'sp-exp', 'sp-net', 'sp-sav'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
 }
+function syncHeaderHeight() {
+  const h = document.querySelector('header');
+  if (h) document.documentElement.style.setProperty('--hdr-h', h.offsetHeight + 'px');
+}
+window.addEventListener('resize', syncHeaderHeight);
 let resizeTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
@@ -1009,7 +1108,7 @@ function openEditor(id) {
   `;
   document.getElementById('editor').classList.add('show');
   document.getElementById('editor-back').classList.add('show');
-  const f = document.getElementById(t ? 'ed-amount' : 'ed-content'); f.focus(); if (t) f.select();
+  if (!isTouch()) { const f = document.getElementById(t ? 'ed-amount' : 'ed-content'); f.focus(); if (t) f.select(); }
 }
 function newId() {
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -1411,7 +1510,7 @@ function renderMemo() {
     tr.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => { input.value = c.dataset.memo; saveMemoRow(tr, c.dataset.memo); }));
   });
   const first = body.querySelector('.memo-in');
-  if (first) first.focus();
+  if (first && !isTouch()) first.focus();
 }
 async function saveMemoRow(tr, value) {
   if (tr.classList.contains('done') || tr.classList.contains('saving')) return;
@@ -1428,7 +1527,7 @@ async function saveMemoRow(tr, value) {
   tr.querySelector('.memo-op').innerHTML = `<span class="ok">✓ ${memo ? (approved ? '承認' : '修正') : 'メモなし'}</span>`;
   const next = [...document.querySelectorAll('#memo-body tr[data-id]:not(.done) .memo-in')].find(i => tr.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING)
     || document.querySelector('#memo-body tr[data-id]:not(.done) .memo-in');
-  if (next) { next.focus(); next.select(); }
+  if (next) { if (isTouch()) next.closest('tr').scrollIntoView({ block: 'center', behavior: 'smooth' }); else { next.focus(); next.select(); } }
   updateMemoBadge();
 }
 /* items: [{ t, memo }]。メモを入れて確認済みにする。メモで決まるルール（「メモが立替」など）があるので、
@@ -1903,7 +2002,7 @@ function openRuleEditor(id, prefill) {
   document.getElementById('rule-form').addEventListener('input', previewRule);
   document.getElementById('rule-form').addEventListener('change', previewRule);
   previewRule();
-  if (!isDefault) document.getElementById(prefill ? 'ru-name' : 'ru-content').focus();
+  if (!isDefault && !isTouch()) document.getElementById(prefill ? 'ru-name' : 'ru-content').focus();
 }
 function readRuleForm() {
   const r = ruleEditing && ruleEditing.r;

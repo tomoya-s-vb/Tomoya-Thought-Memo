@@ -79,6 +79,8 @@
     t.style.left = x + 'px'; t.style.top = y + 'px';
   }
   function hideTip() { if (tip) tip.style.display = 'none'; }
+  // スマホではタップで出たツールチップが残るので、スクロールしたら消す
+  window.addEventListener('scroll', hideTip, { passive: true });
 
   /* 凡例：棒なら四角、線なら短い線 */
   function legend(container, items, kind) {
@@ -94,7 +96,7 @@
 
   function frame(container, height, margin) {
     container.replaceChildren();
-    const width = Math.max(320, container.clientWidth || 600);
+    const width = Math.max(280, container.clientWidth || 600);
     const svg = el('svg', { width, height, viewBox: `0 0 ${width} ${height}`, role: 'img' }, container);
     const plot = { x: margin.l, y: margin.t, w: width - margin.l - margin.r, h: height - margin.t - margin.b };
     return { svg, width, height, plot };
@@ -229,7 +231,9 @@
     container.replaceChildren();
     const rowH = 28;
     const need = it => (it.group ? it.group.length * 10 + 8 : 0) + it.label.length * 12 + 12;
-    const labelW = Math.min(210, Math.max(90, ...items.map(need)));
+    // ラベル幅は画面の4割まで（スマホで棒が細くなりすぎないように）
+    const cw = container.clientWidth || 600;
+    const labelW = Math.min(210, Math.round(cw * 0.42), Math.max(80, ...items.map(need)));
     const { svg, plot } = frame(container, Math.max(60, items.length * rowH + 16), { l: labelW, r: 84, t: 6, b: 10 });
     const max = Math.max(1, ...items.map(it => Math.max(it.value, it.avg || 0)));
     const xOf = v => plot.x + Math.max(0, v) / max * plot.w;
@@ -253,7 +257,8 @@
       text(svg, xOf(Math.max(it.value, it.avg || 0)) + 8, cy + 4, yen(it.value), { fill: css('--text'), class: 'kb-num' });
       // 当たり判定は行全体。描いたものの上に重ねて、どこを押しても同じ動きにする
       const hitR = el('rect', { x: 0, y: cy - rowH / 2, width: plot.x + plot.w + 84, height: rowH, fill: 'transparent' }, svg);
-      hitR.addEventListener('pointermove', evt => showTip(evt, (it.group ? it.group + '／' : '') + it.label, [
+      const fullName = (it.group ? it.group + '／' : '') + it.label;
+      hitR.addEventListener('pointermove', evt => showTip(evt, fullName, [
         { value: yen(it.value), label: opts.valueLabel || 'この月', color: it.color || opts.color },
         ...(it.avg != null ? [{ value: yen(it.avg), label: '期間の月平均', color: css('--text'), line: true }] : []),
       ]));
