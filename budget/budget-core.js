@@ -402,6 +402,7 @@
      ・前に CSV から取り込んだ行：内容が変わっていれば新しい値にする。手で直した項目は変えない。
      ・CSV の期間内にあるのに CSV にない行：要確認にする（MF 側で消えた・まとめられたなど）。 */
   const SAME_KEYS = ['計算対象', '日付', '内容', '金額', '保有金融機関', '大項目', '中項目', 'メモ', '振替'];
+  const REVIEW_DUP_MANUAL = '手入力した明細と同じかもしれません（日付が近く金額が同じ）。同じなら、どちらかを集計から外してください';
   const REVIEW_NEW_IN_SHEET_MONTH = 'スプレッドシートの月別シートになかった行（シートで手で消した行かもしれません）';
   const REVIEW_MISSING_IN_CSV = 'MF の CSV にない行（MF 側で消えた・まとめられた可能性）';
   function planCsvImport(csvRows, existingTxs, rules, catIndex) {
@@ -412,6 +413,11 @@
     const byId = new Map(existingTxs.map(t => [t.mf_id, t]));
     const sheetMonths = new Set(existingTxs.filter(t => t.source === 'sheet_import').map(t => yymmOf(t.date)));
     const csvIds = new Set(csvRows.map(r => r.mf_id));
+    // 手入力（クイック入力など）した明細は、あとで CSV にも同じものが載ることがある。
+    // 金額が同じで日付が3日以内なら同じかもしれないので、CSV 側の行を要確認にする（1件の手入力につき1行まで）
+    const manualPool = existingTxs.filter(t => t.source === 'manual' && t.status === 'active' && !String(t.mf_id).startsWith('fill:'));
+    const usedManual = new Set();
+    const dayDiff = (a, b) => Math.abs((Date.parse(a) - Date.parse(b)) / 86400000);
     for (const r of csvRows) {
       const t = byId.get(r.mf_id);
       if (!t) {
@@ -421,6 +427,15 @@
         row.memo_checked = !(row.status === 'active' && !norm(r.memo));
         if (sheetMonths.has(yymmOf(r.date)) && row.status === 'active' && !row.needs_review) {
           row.needs_review = true; row.review_reason = REVIEW_NEW_IN_SHEET_MONTH;
+        }
+        if (row.status === 'active') {
+          const m = manualPool.find(t => !usedManual.has(t.id) && t.amount === r.amount && dayDiff(t.date, r.date) <= 3);
+          if (m) {
+            usedManual.add(m.id);
+            row.needs_review = true;
+            row.review_reason = `${REVIEW_DUP_MANUAL}：${m.date.slice(5).replace('-', '/')} ${m.content || '（内容なし）'}`;
+            plan.dupManual = (plan.dupManual || 0) + 1;
+          }
         }
         plan.inserts.push(row);
         continue;
@@ -784,7 +799,7 @@
     DEFAULT_CATEGORIES, DEFAULT_RULES, EXCLUDE_REASONS,
     parseAmount, parseDate, parseMonthlySheets, parseSummarySheet,
     classify, matches, buildCatIndex, catKey, monthlyTotals, compareWithSummary, summaryStyleTotals, planFill, isFill, yymmOf,
-    decodeCsvBytes, parseCsv, parseMfCsvFiles, planCsvImport, REVIEW_MISSING_IN_CSV,
+    decodeCsvBytes, parseCsv, parseMfCsvFiles, planCsvImport, REVIEW_MISSING_IN_CSV, REVIEW_DUP_MANUAL,
     contentKey, buildMemoIndex, suggestMemo,
     tatekaeKind, tatekaeLists, suggestSettlements, settlementTotals,
     VIZ_GROUPS, vizGroupOf, monthRange, dashboardData,

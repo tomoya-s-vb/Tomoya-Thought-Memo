@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>クイック入力</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="クイック入力">
+<meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141412" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest-quick.json">
+<link rel="apple-touch-icon" href="icon-quick-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-quick-192.png">
+<link rel="preconnect" href="https://itvumfppblhirvbuynwt.supabase.co">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<!-- 文字の読み込みを待たずに入力画面を出す（クイックメモと同じやり方） -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #f5f4f0; --surface: #faf9f7; --border: #e2e0d8;
+  --text: #1a1916; --text2: #6b6860; --text3: #a9a79f; --soft: #e8e6df;
+  --green: #2d6a4f; --greenbg: #eaf4ee; --red: #9b2c2c; --redbg: #fdf0f0;
+  --mono: 'BIZ UDGothic', monospace; --sans: 'BIZ UDPGothic', sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141412; --surface: #1c1b18; --border: #2e2c28;
+    --text: #f0ede6; --text2: #8a877e; --text3: #4a4844; --soft: #252320;
+    --green: #4ade80; --greenbg: #0d2e1a; --red: #f87171; --redbg: #2a0f0f;
+  }
+}
+html { -webkit-tap-highlight-color: transparent; }
+html, body { min-height: 100%; font-family: var(--sans), 'Hiragino Sans', 'Yu Gothic', sans-serif; background: var(--bg); color: var(--text); }
+button, input, select { font-family: inherit; color: var(--text); }
+button { cursor: pointer; }
+
+#login-screen { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+#login-screen.hide { display: none; }
+#login-box { width: 100%; max-width: 300px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 28px 26px; }
+#login-box h1 { font-size: 16px; font-weight: 500; margin-bottom: 4px; }
+#login-box p { font-size: 12px; color: var(--text3); margin-bottom: 20px; font-family: var(--mono); }
+#login-box input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 16px; outline: none; margin-bottom: 10px; }
+#login-box input:focus { border-color: var(--text2); }
+#login-box button { width: 100%; padding: 10px; border: none; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; margin-top: 4px; }
+#login-err { font-size: 12px; color: var(--red); margin-top: 10px; font-family: var(--mono); min-height: 16px; }
+
+#app { display: none; flex-direction: column; min-height: 100vh; min-height: 100dvh; max-width: 560px; margin: 0 auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#app.show { display: flex; }
+#q-head { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 12px 18px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#q-head h1 { font-size: 14px; font-weight: 500; }
+#q-save { padding: 8px 18px; border: none; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; flex-shrink: 0; }
+#q-save:disabled { opacity: .4; cursor: default; }
+#q-form { padding: 14px 18px 8px; display: flex; flex-direction: column; gap: 14px; }
+
+.lbl { font-family: var(--mono); font-size: 10px; color: var(--text3); letter-spacing: .05em; margin-bottom: 6px; display: block; }
+.field input, .field select { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 16px; outline: none; }
+.field input:focus, .field select:focus { border-color: var(--text2); }
+.field input::placeholder { color: var(--text3); }
+
+/* 金額：いちばん大きく */
+#amount-row { display: flex; gap: 8px; align-items: stretch; }
+#sign { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+#sign button { border: none; background: var(--surface); color: var(--text2); padding: 0 14px; font-size: 14px; }
+#sign button.on { background: var(--text); color: var(--bg); }
+#amount-wrap { flex: 1; min-width: 0; display: flex; align-items: center; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 0 12px; }
+#amount-wrap:focus-within { border-color: var(--text2); }
+#amount-wrap span { font-family: var(--mono); font-size: 22px; color: var(--text3); }
+#q-amount { flex: 1; min-width: 0; border: none; background: none; outline: none; font-family: var(--mono); font-size: 30px; text-align: right; padding: 8px 0 8px 8px; }
+#q-amount::placeholder { color: var(--text3); }
+
+/* 候補のボタン（カテゴリ・日付） */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--border); background: var(--surface); border-radius: 100px; padding: 7px 12px; font-size: 13px; color: var(--text2); white-space: nowrap; }
+.chip small { font-family: var(--mono); font-size: 10px; color: var(--text3); margin-right: 4px; }
+.chip.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.chip.on small { color: var(--bg); opacity: .7; }
+#cat-more { display: none; gap: 8px; margin-top: 8px; }
+#cat-more.show { display: flex; }
+#cat-more select { flex: 1; min-width: 0; }
+#cat-hint { font-size: 12px; color: var(--text2); margin-top: 6px; min-height: 0; }
+#date-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+#date-row input { flex: 1; min-width: 150px; width: auto; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+#q-foot { padding: 0 18px; }
+#q-status { font-size: 12px; font-family: var(--mono); color: var(--text3); min-height: 18px; }
+#q-status.ok { color: var(--green); }
+#q-status.err { color: var(--red); }
+
+/* 最近の入力 */
+#recent { padding: 6px 18px calc(24px + env(safe-area-inset-bottom)); }
+#recent h2 { font-family: var(--mono); font-size: 10px; color: var(--text3); letter-spacing: .05em; font-weight: 400; margin: 10px 0 6px; }
+.r-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.r-date { font-family: var(--mono); font-size: 11px; color: var(--text3); width: 38px; flex-shrink: 0; }
+.r-main { flex: 1; min-width: 0; }
+.r-main div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r-cat { font-size: 11px; color: var(--text2); }
+.r-amt { font-family: var(--mono); white-space: nowrap; }
+.r-amt.pos { color: var(--green); }
+.r-del { border: none; background: none; color: var(--text3); font-size: 15px; padding: 4px 6px; }
+.r-empty { font-size: 12px; color: var(--text3); font-family: var(--mono); padding: 8px 0; }
+#open-app { display: inline-block; margin-top: 14px; font-size: 12px; color: var(--text2); font-family: var(--mono); }
+</style>
+</head>
+<body>
+
+<div id="login-screen" class="hide">
+  <div id="login-box">
+    <h1>クイック入力</h1>
+    <p>Tomoya Budget と同じアカウントでログイン</p>
+    <input id="login-email" type="email" placeholder="メールアドレス" autocomplete="username">
+    <input id="login-pass" type="password" placeholder="パスワード" autocomplete="current-password">
+    <button onclick="doLogin()">ログイン</button>
+    <div id="login-err"></div>
+  </div>
+</div>
+
+<div id="app">
+  <div id="q-head">
+    <h1>$ クイック入力</h1>
+    <button id="q-save" onclick="saveEntry()">保存</button>
+  </div>
+  <div id="q-form">
+    <div class="field">
+      <span class="lbl">金額</span>
+      <div id="amount-row">
+        <div id="sign" role="group" aria-label="出金か入金か">
+          <button type="button" data-sign="-1" class="on">出金</button>
+          <button type="button" data-sign="1">入金</button>
+        </div>
+        <label id="amount-wrap"><span>¥</span><input id="q-amount" inputmode="numeric" pattern="[0-9]*" placeholder="0" autocomplete="off" enterkeyhint="next"></label>
+      </div>
+    </div>
+    <div class="field">
+      <span class="lbl">内容</span>
+      <input id="q-content" list="content-list" placeholder="例：ランチ、ローソン" autocomplete="off" enterkeyhint="done">
+      <datalist id="content-list"></datalist>
+    </div>
+    <div class="field">
+      <span class="lbl">カテゴリ</span>
+      <div class="chips" id="cat-chips"></div>
+      <div id="cat-more"><select id="q-major" aria-label="大項目"></select><select id="q-minor" aria-label="中項目"></select></div>
+      <div id="cat-hint"></div>
+    </div>
+    <div class="field">
+      <span class="lbl">日付</span>
+      <div id="date-row">
+        <button type="button" class="chip" data-days="0">今日</button>
+        <button type="button" class="chip" data-days="1">昨日</button>
+        <button type="button" class="chip" data-days="2">おととい</button>
+        <input id="q-date" type="date">
+      </div>
+    </div>
+    <div class="row2">
+      <div class="field">
+        <span class="lbl">口座</span>
+        <select id="q-account"></select>
+      </div>
+      <div class="field">
+        <span class="lbl">メモ</span>
+        <input id="q-memo" placeholder="省略可" autocomplete="off" enterkeyhint="done">
+      </div>
+    </div>
+  </div>
+  <div id="q-foot"><span id="q-status"></span></div>
+  <div id="recent">
+    <h2>最近の手入力</h2>
+    <div id="recent-list"><div class="r-empty">読み込み中…</div></div>
+    <a id="open-app" href="./index.html">Tomoya Budget を開く →</a>
+  </div>
+</div>
+
+<script>
+/* 起動を速くするため、前回のログイン情報が端末にあれば、Supabase の読み込みを待たずに入力画面を出す
+   （クイックメモと同じ）。本当のログイン確認はあとで行い、だめならログイン画面に切り替える。 */
+(function showAppEarly() {
+  try {
+    if (localStorage.getItem('sb-itvumfppblhirvbuynwt-auth-token')) {
+      document.getElementById('app').classList.add('show');
+      if (!matchMedia('(pointer: coarse)').matches) document.getElementById('q-amount').focus();
+      return;
+    }
+  } catch (e) {}
+  document.getElementById('login-screen').classList.remove('hide');
+})();
+</script>
+
+<script>
+/* Tomoya Budget の手入力専用ページ。金額・内容・カテゴリ・日付・口座・メモを入れて「保存」すると、
+   明細（budget_transactions、source='manual'）が1件増える。
+   カテゴリ表と「内容 → よく使うカテゴリ・口座」の傾向は端末に覚えておき、起動直後から使えるようにする。 */
+const SUPABASE_URL = 'https://itvumfppblhirvbuynwt.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_iOkh_MHaXukHHDHV8d8Shw__rwczL54';
+const CACHE_KEY = 'budgetQuickCache';
+const PICK_KEY = 'budgetQuickLast';   // 前回の口座
+let sb = null, uid = null;
+let resolveAuthKnown;
+const authKnown = new Promise(r => { resolveAuthKnown = r; });
+
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+const $ = id => document.getElementById(id);
+const isTouch = () => matchMedia('(pointer: coarse)').matches;
+function newId() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12); }
+function ymd(d) { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+function daysAgo(n) { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); }
+function yen(n) { return (n < 0 ? '-' : '') + '¥' + Math.abs(n).toLocaleString('ja-JP'); }
+/* 内容の見分け方（数字や空白の違いは同じとみなす。本体の contentKey と同じ考え方） */
+function contentKey(s) { return String(s || '').normalize('NFKC').trim().replace(/[0-9]+/g, '').replace(/\s+/g, ' ').trim(); }
+
+/* ── 端末に覚えておくもの ──
+   cats: カテゴリ表 / contents: 内容ごとのカテゴリ・口座の傾向 / freq: よく使うカテゴリ（出金・入金別） / accounts: 口座（多い順） */
+let cache = { cats: [], contents: [], freq: { out: [], in: [] }, accounts: [] };
+try { Object.assign(cache, JSON.parse(lsGet(CACHE_KEY) || '{}')); } catch (e) {}
+let byKey = new Map();
+function indexContents() { byKey = new Map(cache.contents.map(c => [c.k, c])); }
+indexContents();
+
+/* ── 入力の状態 ── */
+const state = { sign: -1, catId: null, catPicked: false, accPicked: false };
+
+function setSign(v) {
+  state.sign = v;
+  document.querySelectorAll('#sign button').forEach(b => b.classList.toggle('on', Number(b.dataset.sign) === v));
+  // 出金と入金ではカテゴリが違うので、合わないカテゴリなら外す
+  const c = cache.cats.find(x => x.id === state.catId);
+  if (c && (c.kind === 'income') !== (v > 0)) { state.catId = null; state.catPicked = false; }
+  renderCats();
+}
+document.querySelectorAll('#sign button').forEach(b => b.addEventListener('click', () => setSign(Number(b.dataset.sign))));
+
+function catsForSign() { return cache.cats.filter(c => c.active !== false && ((c.kind === 'income') === (state.sign > 0))); }
+function renderCats() {
+  const list = catsForSign();
+  const freq = (state.sign > 0 ? cache.freq.in : cache.freq.out).filter(id => list.some(c => c.id === id)).slice(0, 8);
+  // よく使うものがまだ少ないときは、カテゴリ表の順に足す
+  for (const c of list) { if (freq.length >= 8) break; if (!freq.includes(c.id)) freq.push(c.id); }
+  if (state.catId && !freq.includes(state.catId)) freq.unshift(state.catId);
+  const box = $('cat-chips');
+  box.replaceChildren();
+  for (const id of freq) {
+    const c = list.find(x => x.id === id); if (!c) continue;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip' + (id === state.catId ? ' on' : '');
+    if (c.major !== c.minor) { const s = document.createElement('small'); s.textContent = c.major; b.appendChild(s); }
+    b.appendChild(document.createTextNode(c.minor));
+    b.addEventListener('click', () => { pickCat(state.catId === id ? null : id, true); });
+    box.appendChild(b);
+  }
+  const more = document.createElement('button');
+  more.type = 'button'; more.className = 'chip'; more.textContent = $('cat-more').classList.contains('show') ? '閉じる' : 'ほかのカテゴリ…';
+  more.addEventListener('click', () => { $('cat-more').classList.toggle('show'); renderCats(); });
+  box.appendChild(more);
+  // 大項目 → 中項目 の2段
+  const majors = [...new Set(list.map(c => c.major))];
+  const cur = list.find(c => c.id === state.catId);
+  const maj = cur ? cur.major : ($('q-major').value && majors.includes($('q-major').value) ? $('q-major').value : majors[0]);
+  $('q-major').replaceChildren(...majors.map(m => new Option(m, m, false, m === maj)));
+  fillMinor(maj);
+}
+function fillMinor(maj) {
+  const opts = [new Option('（中項目を選ぶ）', '')].concat(catsForSign().filter(c => c.major === maj).map(c => new Option(c.minor, c.id, false, c.id === state.catId)));
+  $('q-minor').replaceChildren(...opts);
+}
+$('q-major').addEventListener('change', e => fillMinor(e.target.value));
+$('q-minor').addEventListener('change', e => { if (e.target.value) pickCat(e.target.value, true); });
+function pickCat(id, byHand) {
+  state.catId = id; if (byHand) state.catPicked = !!id;
+  $('cat-hint').textContent = '';
+  renderCats();
+}
+
+/* 内容を入れたら、過去の傾向からカテゴリと口座を選んでおく（手で選んだものは変えない） */
+$('q-content').addEventListener('input', () => {
+  const hit = byKey.get(contentKey($('q-content').value));
+  if (!hit) { $('cat-hint').textContent = ''; return; }
+  const c = cache.cats.find(x => x.id === hit.cat);
+  if (c && !state.catPicked && (c.kind === 'income') === (state.sign > 0)) { state.catId = c.id; renderCats(); $('cat-hint').textContent = 'これまでの記録から選びました'; }
+  if (hit.acc && !state.accPicked && [...$('q-account').options].some(o => o.value === hit.acc)) $('q-account').value = hit.acc;
+});
+
+/* 日付 */
+function setDate(v) {
+  $('q-date').value = v;
+  document.querySelectorAll('#date-row .chip').forEach(b => b.classList.toggle('on', daysAgo(Number(b.dataset.days)) === v));
+}
+document.querySelectorAll('#date-row .chip').forEach(b => b.addEventListener('click', () => setDate(daysAgo(Number(b.dataset.days)))));
+$('q-date').addEventListener('change', e => setDate(e.target.value));
+setDate(daysAgo(0));
+
+/* 口座 */
+function renderAccounts() {
+  const sel = $('q-account');
+  const want = sel.value || lsGet(PICK_KEY) || '財布';
+  const list = cache.accounts.length ? cache.accounts.slice() : ['財布'];
+  if (!list.includes(want)) list.unshift(want);
+  sel.replaceChildren(...list.map(a => new Option(a.replace(/[（(].*[)）]$/, '').trim() || a, a, false, a === want)), new Option('（口座なし）', ''));
+  sel.value = want;
+}
+$('q-account').addEventListener('change', e => { state.accPicked = true; lsSet(PICK_KEY, e.target.value); });
+
+/* 金額：数字以外は消し、3桁ごとに区切って見せる */
+$('q-amount').addEventListener('input', e => {
+  const digits = e.target.value.normalize('NFKC').replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+  e.target.value = digits ? Number(digits).toLocaleString('ja-JP') : '';
+});
+function amountValue() { return Number(($('q-amount').value || '').replace(/[^0-9]/g, '')); }
+
+function renderAll() {
+  renderCats(); renderAccounts();
+  $('content-list').replaceChildren(...cache.contents.slice(0, 300).map(c => new Option(c.label)));
+}
+renderAll();
+
+/* ── サーバーからカテゴリ表と傾向を取り直して、端末に覚えておく ── */
+async function refreshCache() {
+  try {
+    const { data: cats, error: e1 } = await sb.from('budget_categories').select('id,kind,major,minor,sort_order,active').order('sort_order');
+    if (e1) throw e1;
+    const since = daysAgo(400);
+    const rows = [];
+    for (let from = 0; from < 6000; from += 1000) {
+      const { data, error } = await sb.from('budget_transactions').select('content,category_id,account,amount,date')
+        .eq('status', 'active').gte('date', since).order('date', { ascending: false }).range(from, from + 999);
+      if (error) throw error;
+      rows.push(...data);
+      if (data.length < 1000) break;
+    }
+    const contents = new Map(), freqOut = new Map(), freqIn = new Map(), accs = new Map();
+    const bump = (m, k, w = 1) => m.set(k, (m.get(k) || 0) + w);
+    rows.forEach((t, i) => {
+      const w = i < 300 ? 2 : 1; // 最近のものを重く
+      if (t.category_id) bump(t.amount > 0 ? freqIn : freqOut, t.category_id, w);
+      if (t.account) bump(accs, t.account, w);
+      const k = contentKey(t.content);
+      if (!k) return;
+      if (!contents.has(k)) contents.set(k, { k, label: String(t.content).trim(), n: 0, cats: new Map(), accs: new Map() });
+      const c = contents.get(k); c.n++;
+      if (t.category_id) bump(c.cats, t.category_id, w);
+      if (t.account) bump(c.accs, t.account, w);
+    });
+    const top = m => [...m.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+    cache = {
+      cats,
+      contents: [...contents.values()].sort((a, b) => b.n - a.n).slice(0, 800).map(c => ({ k: c.k, label: c.label, cat: top(c.cats)[0] || null, acc: top(c.accs)[0] || '' })),
+      freq: { out: top(freqOut), in: top(freqIn) },
+      accounts: top(accs),
+    };
+    lsSet(CACHE_KEY, JSON.stringify(cache));
+    indexContents();
+    renderAll();
+  } catch (e) { console.error('refresh failed', e); }
+}
+
+/* ── 最近の手入力（間違えたら消せる） ── */
+async function loadRecent() {
+  const { data, error } = await sb.from('budget_transactions').select('id,date,content,amount,category_id,account,created_at')
+    .eq('source', 'manual').not('mf_id', 'like', 'fill:%').order('created_at', { ascending: false }).limit(8);
+  const box = $('recent-list');
+  if (error) { box.innerHTML = '<div class="r-empty">読み込めませんでした</div>'; return; }
+  box.replaceChildren();
+  if (!data.length) { box.innerHTML = '<div class="r-empty">まだありません</div>'; return; }
+  for (const t of data) {
+    const c = cache.cats.find(x => x.id === t.category_id);
+    const row = document.createElement('div'); row.className = 'r-row';
+    const d = document.createElement('div'); d.className = 'r-date'; d.textContent = t.date.slice(5).replace('-', '/');
+    const m = document.createElement('div'); m.className = 'r-main';
+    const m1 = document.createElement('div'); m1.textContent = t.content || '（内容なし）';
+    const m2 = document.createElement('div'); m2.className = 'r-cat'; m2.textContent = (c ? `${c.major}／${c.minor}` : 'カテゴリ未設定') + (t.account ? ` ・ ${t.account}` : '');
+    m.append(m1, m2);
+    const a = document.createElement('div'); a.className = 'r-amt' + (t.amount > 0 ? ' pos' : ''); a.textContent = yen(t.amount);
+    const x = document.createElement('button'); x.className = 'r-del'; x.textContent = '✕'; x.title = '取り消す';
+    x.addEventListener('click', () => deleteEntry(t));
+    row.append(d, m, a, x);
+    box.appendChild(row);
+  }
+}
+async function deleteEntry(t) {
+  if (!confirm(`「${t.content || '（内容なし）'} ${yen(t.amount)}」を取り消します。よろしいですか？`)) return;
+  const { error } = await sb.from('budget_transactions').delete().eq('id', t.id).eq('source', 'manual');
+  if (error) { setStatus('取り消せませんでした: ' + error.message, 'err'); return; }
+  setStatus('取り消しました', 'ok');
+  loadRecent();
+}
+
+/* ── ログイン ── */
+function showApp() {
+  $('login-screen').classList.add('hide');
+  $('app').classList.add('show');
+}
+function showLogin() {
+  $('app').classList.remove('show');
+  $('login-screen').classList.remove('hide');
+}
+async function doLogin() {
+  const email = $('login-email').value.trim(), password = $('login-pass').value;
+  $('login-err').textContent = '';
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) { $('login-err').textContent = 'ログインできませんでした: ' + error.message; return; }
+  uid = data.user.id;
+  showApp(); refreshCache().then(loadRecent);
+}
+$('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+
+window.addEventListener('DOMContentLoaded', async () => {
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (session) { uid = session.user.id; showApp(); loadRecent(); refreshCache().then(loadRecent); }
+    else showLogin();
+  } catch (e) { showLogin(); }
+  resolveAuthKnown();
+});
+
+function setStatus(msg, cls) { const el = $('q-status'); el.textContent = msg; el.className = cls || ''; }
+
+/* ── 保存 ── */
+async function saveEntry() {
+  const amt = amountValue();
+  if (!amt) { setStatus('金額を入れてください', 'err'); $('q-amount').focus(); return; }
+  const date = $('q-date').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { setStatus('日付を入れてください', 'err'); return; }
+  const btn = $('q-save');
+  btn.disabled = true;
+  setStatus('保存中…');
+  try {
+    await authKnown;
+    if (!uid) { showLogin(); setStatus(''); return; }
+    const catId = state.catId || null;
+    const row = {
+      user_id: uid, mf_id: 'manual:' + newId(), source: 'manual', raw: { 手入力: true, クイック入力: true },
+      date, content: $('q-content').value.trim(), amount: amt * state.sign, account: $('q-account').value, memo: $('q-memo').value.trim(),
+      category_id: catId, status: 'active', exclude_reason: null,
+      // カテゴリを選ばなかったときは、あとで本体の「要確認」で決められるようにする
+      needs_review: !catId, review_reason: catId ? null : 'クイック入力でカテゴリを選ばなかった',
+      memo_checked: true, edited_fields: [],
+    };
+    const { error } = await sb.from('budget_transactions').insert(row);
+    if (error) throw error;
+    lsSet(PICK_KEY, row.account);
+    // 次の入力に備えて、金額・内容・カテゴリ・メモを空にする（出金／入金・日付・口座はそのまま）
+    $('q-amount').value = ''; $('q-content').value = ''; $('q-memo').value = '';
+    state.catId = null; state.catPicked = false; state.accPicked = false;
+    $('cat-more').classList.remove('show'); $('cat-hint').textContent = '';
+    renderCats();
+    setStatus(`保存しました ✓ ${row.content || ''} ${yen(row.amount)}`, 'ok');
+    setTimeout(() => { if ($('q-status').className === 'ok') setStatus(''); }, 2500);
+    loadRecent();
+  } catch (e) {
+    setStatus('保存に失敗しました: ' + (e.message || e), 'err');
+  } finally {
+    btn.disabled = false;
+    if (!isTouch()) $('q-amount').focus();
+  }
+}
+// 金額で Enter → 内容へ。内容で Enter → キーボードを閉じてカテゴリを選べるように（パソコンではそのまま保存）。
+// メモで Enter → 保存。Ctrl/Cmd+Enter はどこからでも保存
+$('q-amount').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('q-content').focus(); } });
+$('q-content').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (isTouch()) e.target.blur(); else saveEntry(); } });
+$('q-memo').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveEntry(); } });
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); saveEntry(); } });
+</script>
+</body>
+</html>

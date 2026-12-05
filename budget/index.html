@@ -77,6 +77,7 @@ nav button.active { background: var(--text); color: var(--bg); }
 .hdr-right { display: flex; align-items: center; gap: 10px; color: var(--text3); font-size: 12px; }
 .hdr-right > span { font-family: var(--mono); font-size: 11px; }
 .ghost { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+a.ghost { color: var(--text); text-decoration: none; font-size: 13px; white-space: nowrap; }
 .ghost:hover { background: var(--soft); }
 .primary { background: var(--text); color: var(--bg); border: none; border-radius: 6px; padding: 8px 14px; }
 .primary:disabled { opacity: .4; cursor: default; }
@@ -344,6 +345,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
     </nav>
     <div class="hdr-right">
       <span id="user-email"></span>
+      <a class="ghost" href="quick.html" title="1件ずつ手入力するページ（ホーム画面に追加して使えます）">＋ クイック入力</a>
       <div class="menu-wrap">
         <button class="ghost" onclick="toggleBackupMenu(event)">バックアップ</button>
         <div class="menu" id="backup-menu">
@@ -1626,7 +1628,7 @@ function renderCsvPreview() {
     </div>
     <table style="max-width:720px;margin-top:6px"><tbody>
       <tr><td>新しく足す明細</td><td class="num"><b>${fmt(ins.length)}</b> 件</td>
-        <td class="muted">うち集計対象 ${fmt(insActive.length)} 件（出金 ${yen(sumOut)}・入金 ${yen(sumIn)}）、対象外 ${fmt(insExcluded.length)} 件、要確認 <span class="${insReview.length ? 'warn' : ''}">${fmt(insReview.length)}</span> 件</td></tr>
+        <td class="muted">うち集計対象 ${fmt(insActive.length)} 件（出金 ${yen(sumOut)}・入金 ${yen(sumIn)}）、対象外 ${fmt(insExcluded.length)} 件、要確認 <span class="${insReview.length ? 'warn' : ''}">${fmt(insReview.length)}</span> 件${plan.dupManual ? `（うち手入力と同じかもしれない明細 <span class="warn">${fmt(plan.dupManual)}</span> 件）` : ''}</td></tr>
       <tr><td>内容が変わったので更新する明細</td><td class="num"><b>${fmt(plan.updates.length)}</b> 件</td>
         <td class="muted">${plan.keptEdited ? `うち ${fmt(plan.keptEdited)} 件は手で直したカテゴリなどをそのまま残します` : ''}</td></tr>
       <tr><td>取り込み済みで変わらない明細</td><td class="num">${fmt(plan.unchanged)} 件</td><td class="muted">何もしません</td></tr>
