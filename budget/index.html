@@ -1590,7 +1590,10 @@ async function approveMemoSuggestions(onlyHigh) {
 /* ── 自動取得の受け口（au PAY の利用通知メール） ──
    Gmail のスクリプトが budget_inbox にメール本文を送ってくる。アプリを開いたときにまだの分を読み、
    過去の同じお店の記録からカテゴリを付けて明細にする（決めきれないものは要確認、メモは「メモ確認」へ）。 */
+let inboxBusy = false, inboxCheckedAt = 0;
 async function processInbox() {
+  if (inboxBusy) return;
+  inboxBusy = true; inboxCheckedAt = Date.now();
   try {
     const { data: items, error } = await sb.from('budget_inbox').select('id,ext_id,body,received_at').is('processed_at', null).order('received_at').limit(500);
     if (error) throw error;
@@ -1628,8 +1631,12 @@ async function processInbox() {
   } catch (e) {
     console.error('inbox', e);
     toast('au PAY のメールを取り込めませんでした: ' + (e.message || e));
-  }
+  } finally { inboxBusy = false; }
 }
+// 開いたままのアプリに戻ってきたときも、新しく届いた分を取り込む（1分に1回まで）
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && uid && Date.now() - inboxCheckedAt > 60000) processInbox().then(() => { if (view === 'import') renderAuPayBox(); });
+});
 
 /* 連携の状態と、Gmail に置くスクリプト（鍵入り）を出す */
 let newIngestToken = null; // 作った直後だけ持つ（保存はハッシュだけ）
@@ -1649,7 +1656,7 @@ async function renderAuPayBox() {
       script = (await res.text()).replace('__TOKEN__', newIngestToken);
     }
     box.innerHTML = `
-      <p>au PAY を使うたびに届く利用通知メール（Gmail）を、自動で明細にします。Gmail に小さなスクリプトを置くと 15 分ごとにメールを送ってきて、このアプリを開いたときに明細になります。
+      <p>au PAY を使うたびに届く利用通知メール（Gmail）を、自動で明細にします。Gmail に小さなスクリプトを置くと 5 分ごとにメールを送ってきて、このアプリを開いたとき（開いたままなら画面に戻ったとき）に明細になります。
         カテゴリは同じお店の過去の記録から付け、決めきれないものは「要確認」、メモは「メモ確認」に回ります。</p>
       ${toks.length ? `<table style="max-width:640px;margin-top:10px"><thead><tr><th>連携用の鍵</th><th>作った日</th><th>最後に届いた</th><th></th></tr></thead><tbody>
         ${toks.map(t => `<tr><td>${esc(t.label || '鍵')}</td><td>${esc(when(t.created_at))}</td><td>${t.last_used_at ? esc(when(t.last_used_at)) : '<span class="warn">まだ届いていません</span>'}</td>

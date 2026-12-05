@@ -89,6 +89,8 @@ button { cursor: pointer; }
 #date-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 #date-row input { flex: 1; min-width: 150px; width: auto; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#acc-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+#acc-row select { flex: 1; min-width: 140px; width: auto; }
 
 #q-foot { padding: 0 18px; }
 #q-status { font-size: 12px; font-family: var(--mono); color: var(--text3); min-height: 18px; }
@@ -159,15 +161,13 @@ button { cursor: pointer; }
         <input id="q-date" type="date">
       </div>
     </div>
-    <div class="row2">
-      <div class="field">
-        <span class="lbl">口座</span>
-        <select id="q-account"></select>
-      </div>
-      <div class="field">
-        <span class="lbl">メモ</span>
-        <input id="q-memo" placeholder="省略可" autocomplete="off" enterkeyhint="done">
-      </div>
+    <div class="field">
+      <span class="lbl">口座</span>
+      <div id="acc-row"><div class="chips" id="acc-chips"></div><select id="q-account" aria-label="ほかの口座"></select></div>
+    </div>
+    <div class="field">
+      <span class="lbl">メモ</span>
+      <input id="q-memo" placeholder="省略可" autocomplete="off" enterkeyhint="done">
     </div>
   </div>
   <div id="q-foot"><span id="q-status"></span></div>
@@ -284,7 +284,7 @@ $('q-content').addEventListener('input', () => {
   if (!hit) { $('cat-hint').textContent = ''; return; }
   const c = cache.cats.find(x => x.id === hit.cat);
   if (c && !state.catPicked && (c.kind === 'income') === (state.sign > 0)) { state.catId = c.id; renderCats(); $('cat-hint').textContent = 'これまでの記録から選びました'; }
-  if (hit.acc && !state.accPicked && [...$('q-account').options].some(o => o.value === hit.acc)) $('q-account').value = hit.acc;
+  if (hit.acc && !state.accPicked && [...$('q-account').options].some(o => o.value === hit.acc)) setAccount(hit.acc, false);
 });
 
 /* 日付 */
@@ -297,15 +297,39 @@ $('q-date').addEventListener('change', e => setDate(e.target.value));
 setDate(daysAgo(0));
 
 /* 口座 */
+/* 手で入れることが多い口座（財布・PayPay など。銀行・au PAY・PASMO・カードは自動で取るので除く）はボタンで、
+   ほかは選択肢で選ぶ */
+const accLabel = a => (/^paypay$/i.test(a) ? 'PayPay' : (a.replace(/[（(].*[)）]$/, '').trim() || a));
+function handAccounts() {
+  const list = cache.accounts.filter(a => !/銀行|au ?PAY|PASMO|カード|card/i.test(a)).slice(0, 3);
+  if (!list.includes('財布')) list.unshift('財布');
+  return list.slice(0, 3);
+}
 function renderAccounts() {
   const sel = $('q-account');
   const want = sel.value || lsGet(PICK_KEY) || '財布';
   const list = cache.accounts.length ? cache.accounts.slice() : ['財布'];
-  if (!list.includes(want)) list.unshift(want);
-  sel.replaceChildren(...list.map(a => new Option(a.replace(/[（(].*[)）]$/, '').trim() || a, a, false, a === want)), new Option('（口座なし）', ''));
+  if (want && !list.includes(want)) list.unshift(want);
+  sel.replaceChildren(...list.map(a => new Option(accLabel(a), a, false, a === want)), new Option('（口座なし）', ''));
   sel.value = want;
+  const box = $('acc-chips');
+  box.replaceChildren(...handAccounts().map(a => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.dataset.acc = a; b.textContent = accLabel(a);
+    b.addEventListener('click', () => setAccount(a, true));
+    return b;
+  }));
+  syncAccChips();
 }
-$('q-account').addEventListener('change', e => { state.accPicked = true; lsSet(PICK_KEY, e.target.value); });
+function syncAccChips() { document.querySelectorAll('#acc-chips .chip').forEach(b => b.classList.toggle('on', b.dataset.acc === $('q-account').value)); }
+function setAccount(a, byHand) {
+  const sel = $('q-account');
+  if (![...sel.options].some(o => o.value === a)) sel.add(new Option(accLabel(a), a), 0);
+  sel.value = a;
+  if (byHand) { state.accPicked = true; lsSet(PICK_KEY, a); }
+  syncAccChips();
+}
+$('q-account').addEventListener('change', e => setAccount(e.target.value, true));
 
 /* 金額：数字以外は消し、3桁ごとに区切って見せる */
 $('q-amount').addEventListener('input', e => {
@@ -374,7 +398,7 @@ async function loadRecent() {
     const d = document.createElement('div'); d.className = 'r-date'; d.textContent = t.date.slice(5).replace('-', '/');
     const m = document.createElement('div'); m.className = 'r-main';
     const m1 = document.createElement('div'); m1.textContent = t.content || '（内容なし）';
-    const m2 = document.createElement('div'); m2.className = 'r-cat'; m2.textContent = (c ? `${c.major}／${c.minor}` : 'カテゴリ未設定') + (t.account ? ` ・ ${t.account}` : '');
+    const m2 = document.createElement('div'); m2.className = 'r-cat'; m2.textContent = (c ? `${c.major}／${c.minor}` : 'カテゴリ未設定') + (t.account ? ` ・ ${accLabel(t.account)}` : '');
     m.append(m1, m2);
     const a = document.createElement('div'); a.className = 'r-amt' + (t.amount > 0 ? ' pos' : ''); a.textContent = yen(t.amount);
     const x = document.createElement('button'); x.className = 'r-del'; x.textContent = '✕'; x.title = '取り消す';
