@@ -418,7 +418,7 @@
     // 金額が同じで日付が3日以内なら同じかもしれないので、CSV 側の行を要確認にする（1件の手入力につき1行まで）
     const manualPool = existingTxs.filter(t => t.source === 'manual' && t.status === 'active' && !String(t.mf_id).startsWith('fill:'));
     const usedManual = new Set();
-    const autoPool = existingTxs.filter(t => t.source === 'aupay_mail' && t.status === 'active');
+    const autoPool = existingTxs.filter(t => (t.source === 'aupay_mail' || t.source === 'bank_csv') && t.status === 'active');
     const usedAuto = new Set();
     const dayDiff = (a, b) => Math.abs((Date.parse(a) - Date.parse(b)) / 86400000);
     for (const r of csvRows) {
@@ -431,7 +431,7 @@
         if (sheetMonths.has(yymmOf(r.date)) && row.status === 'active' && !row.needs_review) {
           row.needs_review = true; row.review_reason = REVIEW_NEW_IN_SHEET_MONTH;
         }
-        // 移行期間：au PAY のメールから自動で取り込んだ明細と同じ行は、二重に数えないよう対象外にする
+        // 移行期間：au PAY のメールや銀行 CSV から取り込んだ明細と同じ行は、二重に数えないよう対象外にする
         const auto = row.status === 'active' && autoPool.find(t => !usedAuto.has(t.id) && sameAutoTx(t, r));
         if (auto) {
           usedAuto.add(auto.id);
@@ -570,6 +570,132 @@
       row.memo_checked = row.status !== 'active';
       plan.inserts.push(row);
       plan.done.push({ id: it.id, result: '明細に取り込み', mf_id });
+    }
+    return plan;
+  }
+
+  /* ── 銀行の明細 CSV（いまは三菱UFJ） ──
+     列：日付,摘要,摘要内容,支払い金額,預かり金額,差引残高,メモ,未資金化区分,入払区分（Shift_JIS）。
+     内容は「摘要 摘要内容」を半角にしたもの。MF が同じ口座から取った内容と同じ形になる
+     （例：デビット１／１７１７９９　ＮＰＯ → デビット1 171799 NPO）。
+     同じ明細は「日付・金額・差引残高」で見分ける（何度ダウンロードしても二重にならない）。 */
+  const BANK_FORMATS = [
+    { id: 'ufj', bank: '三菱UFJ', account: '三菱UFJ銀行', headers: ['日付', '摘要', '摘要内容', '支払い金額', '預かり金額', '差引残高'] },
+  ];
+  function half(s) { return norm(s).normalize('NFKC').replace(/\s+/g, ' ').trim(); }
+  function detectBankCsv(text) {
+    const head = (parseCsv(String(text).split(/\r?\n/)[0] || '')[0] || []).map(half);
+    return BANK_FORMATS.find(f => f.headers.every(h => head.includes(h))) || null;
+  }
+  function parseBankCsv(text, fileName) {
+    const fmt = detectBankCsv(text);
+    const out = { format: fmt, rows: [], warnings: [] };
+    if (!fmt) return out;
+    const grid = parseCsv(text).filter(r => r.some(c => norm(c)));
+    const head = grid[0].map(half);
+    const col = k => head.indexOf(k);
+    const get = (r, k) => (col(k) >= 0 ? norm(r[col(k)]) : '');
+    const seen = new Set();
+    grid.slice(1).forEach((r, i) => {
+      const where = `${fileName || 'CSV'} の ${i + 2} 行目`;
+      const date = parseDate(get(r, '日付'));
+      const pay = parseAmount(get(r, '支払い金額')), dep = parseAmount(get(r, '預かり金額'));
+      if (!date) { out.warnings.push(`${where}：日付が読めないので飛ばしました`); return; }
+      const amount = (Number.isFinite(dep) && dep ? dep : 0) - (Number.isFinite(pay) && pay ? pay : 0);
+      if (!amount) { out.warnings.push(`${where}：金額が 0 なので飛ばしました`); return; }
+      const content = [half(get(r, '摘要')), half(get(r, '摘要内容'))].filter(Boolean).join(' ');
+      const balance = get(r, '差引残高').replace(/[^0-9-]/g, '');
+      let mf_id = `${fmt.id}:${date}:${amount}:${balance || content}`;
+      if (seen.has(mf_id)) { let n = 2; while (seen.has(mf_id + ':' + n)) n++; mf_id += ':' + n; }
+      seen.add(mf_id);
+      out.rows.push({
+        mf_id, date, content, amount, account: fmt.account, memo: '',
+        raw: { 取り込み元: '銀行CSV', 銀行: fmt.bank, 日付: get(r, '日付'), 摘要: get(r, '摘要'), 摘要内容: get(r, '摘要内容'),
+          差引残高: balance, 入払区分: get(r, '入払区分'), 銀行のメモ: get(r, 'メモ'), ファイル: fileName || '' },
+      });
+    });
+    return out;
+  }
+  /* 内容ごとに、これまでの扱い（カテゴリ、または集計対象外とその理由）と金額を覚えておく */
+  function buildOutcomeHistory(transactions) {
+    const m = new Map();
+    for (const t of transactions) {
+      if (isFill(t) || t.needs_review || t.exclude_reason === 'duplicate') continue;
+      if (t.status === 'active' && !t.category_id) continue;
+      const k = contentKey(t.content);
+      if (!k) continue;
+      const outcome = t.status === 'excluded' ? `x|${t.exclude_reason || 'manual'}|${t.category_id || ''}` : `c|${t.category_id}`;
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push({ outcome, amount: t.amount, date: t.date });
+    }
+    return m;
+  }
+  /* 同じ内容の過去の扱いから提案する。同じ金額の記録があればそれを優先（サブスクなど）。
+     いちばん多い扱いが6割以上で、同じ金額の記録があるか2回以上の記録があり、いちばん新しい記録も同じなら「決まり」 */
+  function suggestOutcome(history, content, amount) {
+    const all = history.get(contentKey(content));
+    if (!all || !all.length) return null;
+    const same = all.filter(e => e.amount === amount);
+    const pool = same.length ? same : all;
+    const cnt = new Map();
+    for (const e of pool) { const o = cnt.get(e.outcome) || { n: 0, last: '' }; o.n++; if (e.date > o.last) o.last = e.date; cnt.set(e.outcome, o); }
+    const [outcome, top] = [...cnt.entries()].sort((a, b) => b[1].n - a[1].n || (a[1].last < b[1].last ? 1 : -1))[0];
+    // いちばん新しい記録が違う扱いなら、最近やり方が変わったかもしれないので「決まり」にしない（出張の新幹線など）
+    const latest = pool.reduce((x, e) => (e.date > x.date ? e : x), pool[0]);
+    const [kind, a, b] = outcome.split('|');
+    const res = kind === 'x' ? { status: 'excluded', exclude_reason: a, category_id: b || null } : { status: 'active', exclude_reason: null, category_id: a };
+    return { ...res, n: top.n, total: pool.length, sameAmount: same.length > 0, sure: top.n / pool.length >= 0.6 && (same.length > 0 || pool.length >= 2) && latest.outcome === outcome };
+  }
+  /* 過去の記録がないときの決まった形（チャージ・ATM の引き出しは、使った先で数えるので対象外） */
+  const BANK_BUILTIN = [
+    { test: c => /^JD支払/.test(c) && /AU ?PAY/i.test(c), status: 'excluded', exclude_reason: 'charge', why: 'au PAY へのチャージ' },
+    { test: c => /ペイペイ|PAYPAY/i.test(c), status: 'excluded', exclude_reason: 'charge', why: 'PayPay へのチャージ' },
+    { test: c => /^カードC/.test(c), status: 'excluded', exclude_reason: 'transfer', why: 'ATM で現金を引き出し（財布へ）' },
+  ];
+  const REVIEW_BANK_NEW = '銀行CSV：はじめての内容なので、カテゴリを決めてください';
+  const REVIEW_BANK_UNSURE = '銀行CSV：過去の記録で扱いが分かれています。合っているか確かめてください';
+  /* rows: parseBankCsv の rows。返すもの：
+     inserts（新しく足す行）、already（MF・スプレッドシートなどで記録済みとみなした行。{row, tx}）、
+     imported（銀行 CSV から取り込み済みの行の数）、from・to */
+  function planBankImport(rows, existingTxs, rules, catIndex, categories) {
+    const plan = { from: null, to: null, inserts: [], already: [], imported: 0 };
+    if (!rows.length) return plan;
+    const dates = rows.map(r => r.date).sort();
+    plan.from = dates[0]; plan.to = dates[dates.length - 1];
+    const catById = new Map(categories.map(c => [c.id, c]));
+    const byMfId = new Set(existingTxs.map(t => t.mf_id));
+    const history = buildOutcomeHistory(existingTxs);
+    const sheetMonths = new Set(existingTxs.filter(t => t.source === 'sheet_import').map(t => yymmOf(t.date)));
+    const account = rows[0].account;
+    const others = existingTxs.filter(t => t.source !== 'bank_csv' && t.account === account && !isFill(t));
+    const used = new Set();
+    const near = (t, r) => Math.abs(daysBetween(t.date, r.date)) <= 2;
+    for (const r of rows) {
+      if (byMfId.has(r.mf_id)) { plan.imported++; continue; }
+      // MF やスプレッドシートで記録済みか：内容がまったく同じ（承認番号まで同じ）か、数字を除いた内容と金額が同じ
+      const free = others.filter(t => !used.has(t.id) && near(t, r));
+      const hit = free.find(t => half(t.content) === r.content && t.amount === r.amount)
+        || free.find(t => contentKey(t.content) === contentKey(r.content) && t.amount === r.amount)
+        || free.find(t => half(t.content) === r.content);
+      if (hit) { used.add(hit.id); plan.already.push({ row: r, tx: hit, amountDiff: hit.amount !== r.amount }); continue; }
+      const sug = suggestOutcome(history, r.content, r.amount);
+      const builtin = !sug && BANK_BUILTIN.find(b => b.test(r.content));
+      const cat = sug && sug.category_id && catById.get(sug.category_id);
+      const raw = { ...r.raw, 大項目: cat ? cat.major : '未分類', 中項目: cat ? cat.minor : '未分類' };
+      const row = { ...r, raw };
+      const c = classify(row, rules, catIndex);
+      Object.assign(row, { category_id: c.category_id, status: c.status, exclude_reason: c.exclude_reason, needs_review: c.needs_review, review_reason: c.review_reason, suggest: sug, builtin: builtin ? builtin.why : null });
+      if (builtin) Object.assign(row, { status: builtin.status, exclude_reason: builtin.exclude_reason, needs_review: false, review_reason: null });
+      else if (sug && sug.status === 'excluded') Object.assign(row, { status: 'excluded', exclude_reason: sug.exclude_reason, category_id: sug.category_id || row.category_id, needs_review: !sug.sure, review_reason: sug.sure ? null : REVIEW_BANK_UNSURE });
+      else if (!row.category_id) Object.assign(row, { needs_review: true, review_reason: REVIEW_BANK_NEW });
+      else if (!sug || !sug.sure) Object.assign(row, { needs_review: true, review_reason: REVIEW_BANK_UNSURE });
+      else Object.assign(row, { needs_review: false, review_reason: null });
+      // スプレッドシートで手直しした月に、記録にない集計対象の明細が出てきたら確かめる（シートで消した行かもしれない）
+      if (row.status === 'active' && !row.needs_review && sheetMonths.has(yymmOf(r.date))) {
+        row.needs_review = true; row.review_reason = REVIEW_NEW_IN_SHEET_MONTH;
+      }
+      row.memo_checked = row.status !== 'active';
+      plan.inserts.push(row);
     }
     return plan;
   }
@@ -909,6 +1035,7 @@
     decodeCsvBytes, parseCsv, parseMfCsvFiles, planCsvImport, REVIEW_MISSING_IN_CSV, REVIEW_DUP_MANUAL,
     contentKey, buildMemoIndex, suggestMemo,
     AUPAY_ACCOUNT, parseAuPayMail, planAuPayInbox, buildCategoryHistory, suggestCategory,
+    BANK_FORMATS, detectBankCsv, parseBankCsv, planBankImport, buildOutcomeHistory, suggestOutcome,
     tatekaeKind, tatekaeLists, suggestSettlements, settlementTotals,
     VIZ_GROUPS, vizGroupOf, monthRange, dashboardData,
   };
