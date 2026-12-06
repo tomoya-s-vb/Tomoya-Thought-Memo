@@ -185,7 +185,6 @@ tr.clickable { cursor: pointer; }
 .ed-split summary, .ed-box summary { cursor: pointer; font-size: 13px; color: var(--text2); }
 
 /* メモ確認 */
-.memo-table td { vertical-align: middle; }
 .memo-line { display: flex; align-items: center; gap: 8px; }
 .memo-in { width: 180px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 13px; }
 .memo-in:focus { outline: 2px solid var(--s1); outline-offset: -1px; background: var(--surface); }
@@ -193,9 +192,11 @@ tr.clickable { cursor: pointer; }
 .chip { border: 1px solid var(--border); background: var(--bg); border-radius: 100px; padding: 2px 9px; font-family: var(--mono); font-size: 11px; color: var(--text2); }
 .chip:hover { background: var(--soft); color: var(--text); }
 .memo-save.edit { background: var(--text); color: var(--bg); border-color: var(--text); }
-.memo-table tr.done td { color: var(--text3); }
-.memo-table tr.done .chips { display: none; }
-.memo-table tr.saving { opacity: .6; }
+.tx-table tr.done td { color: var(--text3); }
+.tx-table tr.saving { opacity: .6; }
+.tx-table .memo-cell { min-width: 220px; }
+.review-help { margin-bottom: 4px; }
+.review-help p { margin: 0 0 8px; line-height: 1.7; }
 .tag.green { background: var(--greenbg); color: var(--green); }
 .memo-op { white-space: nowrap; }
 
@@ -221,16 +222,18 @@ tr.clickable { cursor: pointer; }
 .donut-row { display: grid; grid-template-columns: 12px 1fr auto 4.2em; align-items: center; gap: 8px; }
 .donut-val, .donut-pct { text-align: right; }
 .donut-pct { color: var(--text2); }
-.cat-chips { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; }
-.cat-chip-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.stack-wrap { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; }
+.stack-side { display: flex; flex-direction: column; gap: 6px; border-right: 1px solid var(--border); padding-right: 12px; }
+.side-h { font-size: 11px; color: var(--text3); margin-top: 6px; }
+.side-h:first-child { margin-top: 0; }
+@media (max-width: 720px) { .stack-wrap { grid-template-columns: 1fr; } .stack-side { border-right: 0; padding-right: 0; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 12px; } .side-h { width: 100%; margin-top: 2px; } }
+.month-sum { margin: 0; font-size: 13px; }
+.month-sum b.neg { color: var(--red); }
+.cat-chip-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .cat-chip-major { font-size: 11px; color: var(--text3); margin-right: 2px; }
 .cat-chip { display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px solid transparent; border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--text2); }
 .cat-chip:hover { background: var(--soft); }
 .cat-chip[aria-pressed="true"] { border-color: var(--border); background: var(--soft); color: var(--text); font-weight: 700; }
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; flex: none; }
-.seg button { background: none; border: 0; border-radius: 0; padding: 5px 12px; font-size: 13px; color: var(--text2); }
-.seg button + button { border-left: 1px solid var(--border); }
-.seg button[aria-pressed="true"] { background: var(--soft); color: var(--text); font-weight: 700; }
 .chart { width: 100%; }
 .chart svg { display: block; overflow: visible; }
 .chart svg text { font-family: var(--sans); }
@@ -259,7 +262,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .menu small { display: block; color: var(--text3); font-size: 11px; margin-top: 2px; }
 @media (max-width: 1320px) { #user-email { display: none; } }
 /* ── スマホ（幅 720px 以下） ──
-   ヘッダーは「名前＋ボタン」の下にタブを横スクロールで並べる。明細とメモ確認の表はカード状の行にする。
+   ヘッダーは「名前＋ボタン」の下にタブを横スクロールで並べる。明細（要確認）の表はカード状の行にする。
    編集画面は下から出るシート。入力欄は 16px にして、iPhone で入力時に画面が拡大されないようにする。 */
 @media (max-width: 720px) {
   header { flex-wrap: wrap; height: auto; padding: 8px 12px 0; gap: 6px 10px; }
@@ -301,29 +304,21 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
   .tx-table tr { display: grid; grid-template-columns: 30px 46px 1fr auto; column-gap: 6px; row-gap: 3px; padding: 10px 4px; border-bottom: 1px solid var(--border); }
   .tx-table td { border: none; padding: 0; min-width: 0; }
   .tx-table td:empty { display: none; }
-  .tx-table td:nth-child(1) { grid-row: 1 / span 4; padding-top: 2px; }
-  .tx-table td:nth-child(2) { grid-column: 2; font-size: 12px; color: var(--text2); padding-top: 2px; }
-  .tx-table td:nth-child(3) { grid-column: 3; max-width: none; overflow-wrap: anywhere; }
-  .tx-table td:nth-child(4) { grid-column: 4; }
-  .tx-table td:nth-child(5) { grid-column: 2 / span 3; grid-row: 3; font-size: 11px; color: var(--text3); font-family: var(--mono); }
-  .tx-table td:nth-child(6) { grid-column: 2 / span 3; grid-row: 2; font-size: 12px; color: var(--text2); }
-  .tx-table td:nth-child(7) { grid-column: 2 / span 3; font-size: 12px; }
-  .tx-table td:nth-child(8) { grid-column: 2 / span 3; }
+  /* 列：1 選択・2 日付・3 内容・4 メモ・5 カテゴリ・6 口座・7 金額・8 状態 → 日付 内容 金額／カテゴリ／口座／メモ／状態 */
+  .tx-table td:nth-child(1) { grid-row: 1 / span 5; padding-top: 2px; }
+  .tx-table td:nth-child(2) { grid-column: 2; grid-row: 1; font-size: 12px; color: var(--text2); padding-top: 2px; }
+  .tx-table td:nth-child(3) { grid-column: 3; grid-row: 1; max-width: none; overflow-wrap: anywhere; }
+  .tx-table td:nth-child(7) { grid-column: 4; grid-row: 1; }
+  .tx-table td:nth-child(5) { grid-column: 2 / span 3; grid-row: 2; font-size: 12px; color: var(--text2); }
+  .tx-table td:nth-child(6) { grid-column: 2 / span 3; grid-row: 3; font-size: 11px; color: var(--text3); font-family: var(--mono); }
+  .tx-table td:nth-child(4) { grid-column: 2 / span 3; grid-row: 4; font-size: 12px; }
+  .tx-table td:nth-child(8) { grid-column: 2 / span 3; grid-row: 5; }
+  .tx-table .memo-cell { min-width: 0; padding-top: 4px; }
   .tx-table td[colspan] { grid-column: 1 / -1; grid-row: auto; }
   .tx-table tr.review { box-shadow: inset 3px 0 0 var(--amber); }
   .tx-table tr.review td:first-child { box-shadow: none; }
   .tx-table tr:hover td { background: none; }
 
-  /* メモ確認：1件をカードに（日付・内容・金額 → カテゴリ → メモ入力 → 承認） */
-  .memo-table thead { display: none; }
-  .memo-table, .memo-table tbody { display: block; }
-  .memo-table tr { display: grid; grid-template-columns: auto 1fr auto; column-gap: 6px; row-gap: 6px; padding: 12px 4px; border-bottom: 1px solid var(--border); }
-  .memo-table td { border: none; padding: 0; min-width: 0; }
-  .memo-table td:nth-child(1) { font-size: 12px; color: var(--text2); }
-  .memo-table td:nth-child(4) { display: none; }
-  .memo-table td:nth-child(5) { grid-column: 1 / -1; font-size: 12px; color: var(--text2); }
-  .memo-table td:nth-child(6), .memo-table td:nth-child(7) { grid-column: 1 / -1; }
-  .memo-table td[colspan] { grid-column: 1 / -1; }
   .memo-line { flex-wrap: wrap; }
   .memo-in { flex: 1; width: auto; min-width: 0; }
   .memo-op .memo-save { width: 100%; padding: 9px; }
@@ -361,7 +356,6 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
       <button data-view="dash" onclick="showView('dash')">ダッシュボード</button>
       <button data-view="list" onclick="showView('list')">明細</button>
       <button data-view="review" onclick="showView('review')">要確認<span class="badge" id="review-badge" hidden></span></button>
-      <button data-view="memo" onclick="showView('memo')">メモ確認<span class="badge" id="memo-badge" hidden></span></button>
       <button data-view="settle" onclick="showView('settle')">立替精算</button>
       <button data-view="import" onclick="showView('import')">取り込み</button>
       <button data-view="check" onclick="showView('check')">照合</button>
@@ -409,7 +403,15 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
         <span class="muted">行をクリックすると編集できます</span>
         <button class="ghost" onclick="openEditor(null)">＋ 明細を追加</button>
       </div>
-      <p class="muted review-help" id="review-help" hidden>要確認の明細は、開いて「確認済みにして保存」するか、選んで「確認済みにする」「カテゴリを変更」「集計から外す」をすると、この一覧から消えます。</p>
+      <div class="review-help" id="review-help" hidden>
+        <p class="muted">チェックが必要な明細をすべて並べています。<br>
+          <b>メモが空の明細</b>：これまでのメモの付け方から提案を入れてあります。よければ「保存」（または <b>Enter</b>）、違えば書き換えて保存。下の候補ボタンを押すと、そのメモでその場で保存します。<br>
+          <b>内容の確認が必要な明細</b>（黄色の「要確認」）：開いて直して保存するか、選んで「確認済みにする」「カテゴリを変更」「集計から外す」をすると、この一覧から消えます。</p>
+        <div id="memo-bulk" style="display:none;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <button class="ghost" id="memo-approve-high" onclick="approveMemoSuggestions(true)"></button>
+          <button class="ghost" id="memo-approve-all" onclick="approveMemoSuggestions(false)"></button>
+        </div>
+      </div>
       <div class="summary-line" id="list-summary"></div>
       <div id="bulkbar">
         <span id="bulk-count"></span>
@@ -424,32 +426,11 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
         <table class="tx-table">
           <thead><tr>
             <th><input type="checkbox" id="check-all" onchange="toggleAll(this.checked)"></th>
-            <th>日付</th><th>内容</th><th class="num">金額</th><th>口座</th><th>カテゴリ</th><th>メモ</th><th>状態</th>
+            <th>日付</th><th>内容</th><th>メモ</th><th>カテゴリ</th><th>口座</th><th class="num">金額</th><th>状態</th>
           </tr></thead>
           <tbody id="tx-body"></tbody>
         </table>
         <div class="more" id="tx-more"></div>
-      </div>
-    </section>
-
-    <section class="view" id="view-memo">
-      <div class="card">
-        <h2>メモの確認</h2>
-        <p class="muted">
-          MF の CSV や au PAY のメールから取り込んだ、メモが空の明細です。これまでのメモの付け方から提案を入れてあります。<br>
-          提案でよければ <b>Enter</b>（または「承認」）、違えば書き換えて <b>Enter</b>。下の候補ボタンを押すと、そのメモでその場で保存します。保存すると次の行へ進みます。
-        </p>
-        <div class="summary-line" id="memo-summary" style="margin-top:10px"></div>
-        <div id="memo-bulk" style="display:none;gap:8px;flex-wrap:wrap">
-          <button class="ghost" id="memo-approve-high" onclick="approveMemoSuggestions(true)"></button>
-          <button class="ghost" id="memo-approve-all" onclick="approveMemoSuggestions(false)"></button>
-        </div>
-      </div>
-      <div class="card" style="padding:4px 8px">
-        <table class="memo-table">
-          <thead><tr><th>日付</th><th>内容</th><th class="num">金額</th><th>口座</th><th>カテゴリ</th><th>メモ（提案）</th><th></th></tr></thead>
-          <tbody id="memo-body"></tbody>
-        </table>
       </div>
     </section>
 
@@ -704,14 +685,12 @@ function showView(v) {
   clearSelection(false);
   shownLimit = 500;
   renderAll();
+  // 要確認ではメモの入力欄から始められるように（キーボードの端末だけ）
+  if (v === 'review' && !isTouch()) { const first = document.querySelector('#tx-body .memo-in'); if (first) first.focus({ preventScroll: true }); }
 }
 function renderAll() {
-  const nReview = txs.filter(t => t.needs_review).length;
-  const badge = document.getElementById('review-badge');
-  badge.hidden = !nReview; badge.textContent = nReview;
   updateMemoBadge();
   if (view === 'dash') renderDash();
-  if (view === 'memo') renderMemo();
   if (view === 'settle') renderSettle();
   if (view === 'list' || view === 'review') renderList();
   if (view === 'import') { renderImportHistory(); renderAuPayBox(); }
@@ -722,7 +701,7 @@ function renderAll() {
 /* ── ダッシュボード ──
    期間の月ごとに、収入・支出・内訳を見る。「注目する月」を選ぶと（グラフの月をクリックしても選べる）、
    その月の中項目別の支出と期間の月平均を並べる。中項目を選ぶと、その中項目の推移を出す。 */
-const dash = { range: '12', focus: '', tatekae: false, table: false, cat: '', stack: 'yen' };
+const dash = { range: 'all', focus: '', tatekae: false, table: false, cat: '', stack: 'yen' };
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 /* 支出の内訳の色（グループごとに固定）。食費=オレンジ、交際費=青、教養・教育=緑、交通費=紫、
    住まい・通信=ピンク、その他固定費=濃い灰色、その他=薄い灰色、立替払い=黄 */
@@ -787,23 +766,15 @@ function drawDash(body) {
     .sort((a, b) => b.value - a.value || b.avg - a.avg);
   if (!catItems.some(it => it.key === dash.cat)) dash.cat = (catItems[0] || {}).key || '';
   const selCat = catItems.find(it => it.key === dash.cat);
+  if (dash.stack === 'cat' && !selCat) dash.stack = 'yen';
 
-  const avg = arr => arr.reduce((a, b) => a + b, 0) / arr.length;
-  const kpi = (lbl, arr, id) => {
-    const v = arr[fi], prev = fi > 0 ? arr[fi - 1] : null, diff = prev == null ? null : v - prev;
-    const sign = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + '¥' + Math.abs(Math.round(n)).toLocaleString('ja-JP');
-    return `<div class="kpi"><div class="lbl">${lbl}</div>
-      <div class="val">${yen(v)}</div>
-      <div class="sub"><span class="nw">${diff == null ? '前月なし' : '前月比 ' + sign(diff)}</span>　<span class="nw">期間の月平均 ${yen(Math.round(avg(arr)))}</span></div>
-      <div class="spark" id="${id}"></div></div>`;
-  };
   const tatekaeNote = dash.tatekae ? '立替払いを含めています。' : '立替払い（あとで戻ってくるお金）は除いています。';
   const hasSaving = d.saving.some(v => v > 0);
-  const rangeOpts = [['12', '直近12か月'], ['24', '直近24か月'], ['year', '今年'], ['all', '全期間']]
+  const rangeOpts = [['all', '全期間'], ['24', '直近24か月'], ['12', '直近12か月'], ['year', '今年']]
     .map(([v, l]) => `<option value="${v}"${dash.range === v ? ' selected' : ''}>${l}</option>`).join('');
   const focusOpts = M.slice().reverse().map(m => `<option value="${m}"${m === dash.focus ? ' selected' : ''}>${monthLabel(m)}</option>`).join('');
-  const segBtn = (k, l) => `<button type="button" id="d-stack-${k}" aria-pressed="${dash.stack === k}" onclick="setDash('stack', '${k}')">${l}</button>`;
-  // 中項目の凡例（カテゴリの並び順。押すとその中項目に切り替わる）
+
+  // 支出の内訳の左の一覧（全体の金額・割合と、カテゴリの並び順の中項目）。押すとその表示に切り替わる
   const catOrder = new Map(categories.map((c, i) => [Budget.catKey(c.major, c.minor), i]));
   const ordered = catItems.slice().sort((a, b) => (catOrder.get(a.key) ?? 1e9) - (catOrder.get(b.key) ?? 1e9));
   const majors = [];
@@ -811,50 +782,56 @@ function drawDash(body) {
     const last = majors[majors.length - 1];
     if (last && last.major === it.major) last.items.push(it); else majors.push({ major: it.major, items: [it] });
   }
-  const catChips = majors.map(g => `<span class="cat-chip-group">${g.major && !(g.items.length === 1 && g.items[0].label === g.major) ? `<span class="cat-chip-major">${esc(g.major)}</span>` : ''}` +
-    g.items.map(it => `<button type="button" class="cat-chip" data-key="${esc(it.key)}" aria-pressed="${it.key === dash.cat}"><i class="chart-key-box" style="background:${groupColor(it.group)}"></i>${esc(it.label)}</button>`).join('') + '</span>').join('');
+  const chip = (attrs, pressed, inner) => `<button type="button" class="cat-chip" ${attrs} aria-pressed="${pressed}">${inner}</button>`;
+  const sidePanel = `<div class="stack-side" role="group" aria-label="表示の切り替え">
+      <div class="side-h">全体</div>
+      <div class="cat-chip-group">${chip('data-mode="yen" id="d-stack-yen"', dash.stack === 'yen', '金額')}${chip('data-mode="pct" id="d-stack-pct"', dash.stack === 'pct', '割合')}</div>
+      <div class="side-h">中項目</div>
+      ${majors.map(g => `<div class="cat-chip-group">${g.major && !(g.items.length === 1 && g.items[0].label === g.major) ? `<span class="cat-chip-major">${esc(g.major)}</span>` : ''}` +
+        g.items.map(it => chip(`data-key="${esc(it.key)}"`, dash.stack === 'cat' && it.key === dash.cat, `<i class="chart-key-box" style="background:${groupColor(it.group)}"></i>${esc(it.label)}`)).join('') + '</div>').join('')}
+    </div>`;
   const stackNote = {
-    yen: '月の棒をクリックすると、その月を上の「注目する月」にします。',
-    pct: 'その月の支出を100%としたときの割合です。凡例の%は注目する月の値。',
-    cat: '下の中項目を押すと切り替わります。点線は期間の月平均。上の「中項目別」の行をクリックしても切り替わります。',
+    yen: '左の一覧を押すと、表示が切り替わります。月の棒をクリックすると、その月を下の「1ヶ月の収支」に出します。',
+    pct: 'その月の支出を100.0%としたときの割合です。凡例の%は、下の「1ヶ月の収支」で選んでいる月の値。',
+    cat: `${selCat ? esc(selCat.label) : ''}の月ごとの額です。点線は期間の月平均。`,
   }[dash.stack];
+  const savTotal = d.saving.reduce((a, b) => a + b, 0);
+  const sumLine = `<div class="summary-line month-sum"><span>収入 <b>${yen(d.income[fi])}</b></span><span>支出 <b>${yen(d.expense[fi])}</b></span><span>収支 <b class="${d.net[fi] < 0 ? 'neg' : ''}">${yen(d.net[fi])}</b></span>${hasSaving ? `<span>貯蓄・投資 <b>${yen(d.saving[fi])}</b></span>` : ''}</div>`;
   body.innerHTML = `
-    <div class="dash-sec"><h2>この月のようす</h2>
-      <select id="d-focus" aria-label="注目する月" onchange="setDash('focus', this.value)">${focusOpts}</select>
-      <span class="muted">${tatekaeNote}</span></div>
-    <div class="kpis${hasSaving ? ' four' : ''}">${kpi('収入', d.income, 'sp-inc')}${kpi('支出', d.expense, 'sp-exp')}${kpi('収支', d.net, 'sp-net')}${hasSaving ? kpi('貯蓄・投資', d.saving, 'sp-sav') : ''}</div>
-    <div class="grid2">
-      <div class="card">
-        <div class="card-head"><h2>中項目別</h2><span class="muted">${dash.table ? '' : '縦線は期間の月平均。'}クリックすると、下の「支出の内訳」にその中項目の推移を出します。</span></div>
-        <div class="chart" id="ch-cats"></div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h2>支出の割合</h2><span class="muted">この月の支出を100%としたときの内訳です。</span></div>
-        <div class="chart" id="ch-donut"></div>
-      </div>
-    </div>
-    <div class="dash-sec"><h2>これまでの推移</h2>
+    <div class="dash-sec"><h2>過去の履歴</h2>
       <select id="d-range" aria-label="期間" onchange="setDash('range', this.value)">${rangeOpts}</select>
-      <span class="muted">${monthLabel(M[0])}〜${monthLabel(M[M.length - 1])}。グラフの月をクリックすると、上の「この月のようす」をその月にします。</span></div>
+      <span class="muted">${monthLabel(M[0])}〜${monthLabel(M[M.length - 1])}。グラフの月をクリックすると、下の「1ヶ月の収支」をその月にします。</span></div>
     <div class="card">
-      <div class="card-head"><h2>収入・支出と収支の推移</h2><span class="muted">収入は立替の戻りを除いた額です。${hasSaving ? '貯蓄・投資（積立NISA）は支出に含めず、別に数えています。' : ''}</span></div>
+      <div class="card-head"><h2>収入・支出と収支の推移</h2><span class="muted">収入は立替の戻りを除いた額です。${tatekaeNote}${hasSaving ? '貯蓄・投資（積立NISA）は支出に含めず、いちばん下に別に出しています。' : ''}</span></div>
       <div class="chart" id="ch-flow"></div>
     </div>
     <div class="card">
-      <div class="card-head"><h2>支出の内訳</h2><span class="muted">${stackNote}</span>
-        <span class="seg" role="group" aria-label="表示の切り替え">${segBtn('yen', '金額')}${segBtn('pct', '割合')}${segBtn('cat', '中項目')}</span></div>
-      <div class="chart" id="ch-stack"></div>
-      ${dash.stack === 'cat' && catItems.length ? `<div class="cat-chips" role="group" aria-label="中項目">${catChips}</div>` : ''}
-    </div>`;
-  body.querySelectorAll('.cat-chip').forEach(b => b.addEventListener('click', () => setDash('cat', b.dataset.key)));
+      <div class="card-head"><h2>支出の内訳</h2><span class="muted">${stackNote}</span></div>
+      <div class="stack-wrap">${sidePanel}<div class="chart" id="ch-stack"></div></div>
+    </div>
+    <div class="dash-sec"><h2>1ヶ月の収支</h2>
+      <select id="d-focus" aria-label="月" onchange="setDash('focus', this.value)">${focusOpts}</select>
+      ${sumLine}</div>
+    <div class="grid2">
+      <div class="card">
+        <div class="card-head"><h2>中項目別</h2><span class="muted">${dash.table ? '' : '縦線は期間の月平均。'}クリックすると、上の「支出の内訳」にその中項目の推移を出します。</span></div>
+        <div class="chart" id="ch-cats"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>支出の割合</h2><span class="muted">この月の支出を100.0%としたときの内訳です。</span></div>
+        <div class="chart" id="ch-donut"></div>
+      </div>
+    </div>
+    ${hasSaving ? `<div class="dash-sec"><h2>貯蓄・投資の履歴</h2><span class="muted">積立NISA など、支出とは別に数えている分です。期間の合計 <b>${yen(savTotal)}</b>・月平均 <b>${yen(Math.round(savTotal / M.length))}</b></span></div>
+    <div class="card"><div class="chart" id="ch-saving"></div></div>` : ''}`;
+  body.querySelectorAll('.stack-side .cat-chip').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.mode) dash.stack = b.dataset.mode; else { dash.stack = 'cat'; dash.cat = b.dataset.key; }
+    renderDash();
+  }));
 
   const groupItems = d.groups.map(g => ({ name: g.name, value: Math.max(0, g.values[fi]), color: groupColor(g.name) }));
-  if (dash.table) { renderDashTables(d, catItems, fi, groupItems); return; }
+  if (dash.table) { renderDashTables(d, catItems, fi, groupItems, hasSaving); return; }
 
-  BudgetCharts.sparkline(document.getElementById('sp-inc'), d.income, fi);
-  BudgetCharts.sparkline(document.getElementById('sp-exp'), d.expense, fi);
-  BudgetCharts.sparkline(document.getElementById('sp-net'), d.net, fi);
-  if (hasSaving) BudgetCharts.sparkline(document.getElementById('sp-sav'), d.saving, fi);
   const focusTo = i => { dash.focus = M[i]; renderDash(); };
   BudgetCharts.flowChart(document.getElementById('ch-flow'), {
     months: M, focus: fi, onClick: focusTo,
@@ -863,12 +840,10 @@ function drawDash(body) {
   });
   const stackEl = document.getElementById('ch-stack');
   if (dash.stack === 'cat') {
-    if (selCat) {
-      BudgetCharts.columns(stackEl, {
-        months: M, values: selCat.values, color: groupColor(selCat.group), focus: fi,
-        avg: selCat.avg, name: selCat.label, onClick: focusTo,
-      });
-    } else stackEl.innerHTML = '<div class="empty-note">この期間の支出はありません。</div>';
+    BudgetCharts.columns(stackEl, {
+      months: M, values: selCat.values, color: groupColor(selCat.group), focus: fi,
+      avg: selCat.avg, name: selCat.label, onClick: focusTo,
+    });
   } else {
     BudgetCharts.stackedColumns(stackEl, {
       months: M, focus: fi, onClick: focusTo, percent: dash.stack === 'pct',
@@ -878,31 +853,30 @@ function drawDash(body) {
   if (catItems.length) {
     BudgetCharts.hBars(document.getElementById('ch-cats'), {
       items: catItems.map(it => ({ key: it.key, label: it.label, group: it.major, value: it.value, avg: it.avg, color: groupColor(it.group) })),
-      selected: selCat && selCat.key,
+      selected: dash.stack === 'cat' && selCat && selCat.key,
       onClick: it => { dash.cat = it.key; dash.stack = 'cat'; renderDash(); },
     });
   } else document.getElementById('ch-cats').innerHTML = '<div class="empty-note">この月の支出はありません。</div>';
   if (groupItems.some(g => g.value > 0)) {
     BudgetCharts.donut(document.getElementById('ch-donut'), { items: groupItems, title: monthLabel(dash.focus) });
   } else document.getElementById('ch-donut').innerHTML = '<div class="empty-note">この月の支出はありません。</div>';
+  if (hasSaving) {
+    let acc = 0; const cum = d.saving.map(v => (acc += v));
+    BudgetCharts.columns(document.getElementById('ch-saving'), {
+      months: M, values: d.saving, color: cssVar('--s3'), focus: fi, height: 220,
+      avg: savTotal / M.length, name: '貯蓄・投資', onClick: focusTo,
+      extraRows: i => [{ value: yen(cum[i]), label: 'この月までの累計' }],
+    });
+  }
 }
-function renderDashTables(d, catItems, fi, groupItems) {
+function renderDashTables(d, catItems, fi, groupItems, hasSaving) {
   const M = d.months;
-  const pctFn = total => v => total > 0 && v > 0 ? (Math.round(v / total * 1000) / 10).toFixed(1) + '%' : '—';
-  const table = (head, rows, cls = '') => `<div class="scroll"><table class="dash-table"><thead><tr>${head.map((h, i) => `<th class="${i ? 'num' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
-  // この月：中項目別（割合つき）とグループ別
-  const pctOf = pctFn(catItems.reduce((a, it) => a + Math.max(0, it.value), 0));
-  document.getElementById('ch-cats').innerHTML = `<table class="dash-table"><thead><tr><th>大項目</th><th>中項目</th><th class="num">この月</th><th class="num">割合</th><th class="num">月平均</th></tr></thead><tbody>` +
-    catItems.map(it => `<tr data-key="${esc(it.key)}" style="cursor:pointer"${it.key === dash.cat ? ' class="focus"' : ''}><td>${esc(it.major)}</td><td>${esc(it.label)}</td><td class="num">${yen(it.value)}</td><td class="num">${pctOf(it.value)}</td><td class="num">${yen(Math.round(it.avg))}</td></tr>`).join('') + '</tbody></table>';
-  document.querySelectorAll('#ch-cats tr[data-key]').forEach(tr => tr.addEventListener('click', () => { dash.cat = tr.dataset.key; dash.stack = 'cat'; renderDash(); }));
-  const gTotal = groupItems.reduce((a, g) => a + g.value, 0), gPct = pctFn(gTotal);
-  document.getElementById('ch-donut').innerHTML = table(['内訳', '金額', '割合'],
-    groupItems.filter(g => g.value > 0).map(g => `<tr><td>${esc(g.name)}</td><td class="num">${yen(g.value)}</td><td class="num">${gPct(g.value)}</td></tr>`).join('') +
-    `<tr class="focus"><td>合計</td><td class="num">${yen(gTotal)}</td><td class="num">100%</td></tr>`);
-  // これまで：収支の表と、内訳の表（金額・割合・中項目で切り替え）
+  const pctFn = total => v => total > 0 && v > 0 ? BudgetCharts.pctStr(v / total * 100) : '—';
+  const table = (head, rows) => `<div class="scroll"><table class="dash-table"><thead><tr>${head.map((h, i) => `<th class="${i ? 'num' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
   const focusCls = i => i === fi ? 'focus' : '';
-  document.getElementById('ch-flow').innerHTML = table(['月', '収入', '支出', '収支', '貯蓄・投資'],
-    M.map((m, i) => `<tr class="${focusCls(i)}"><td>${monthLabel(m)}</td>` + [d.income[i], d.expense[i], d.net[i], d.saving[i]].map(v => `<td class="num">${yen(v)}</td>`).join('') + '</tr>').reverse().join(''));
+  // 過去の履歴：収支の表と、内訳の表（左の一覧で金額・割合・中項目を切り替え）
+  document.getElementById('ch-flow').innerHTML = table(['月', '収入', '支出', '収支'],
+    M.map((m, i) => `<tr class="${focusCls(i)}"><td>${monthLabel(m)}</td>` + [d.income[i], d.expense[i], d.net[i]].map(v => `<td class="num">${yen(v)}</td>`).join('') + '</tr>').reverse().join(''));
   const stackEl = document.getElementById('ch-stack');
   if (dash.stack === 'cat') {
     const sel = catItems.find(it => it.key === dash.cat);
@@ -913,10 +887,23 @@ function renderDashTables(d, catItems, fi, groupItems) {
     stackEl.innerHTML = table(['月', ...d.groups.map(g => g.name), '合計'], M.map((m, i) => {
       const tot = d.groups.reduce((a, g) => a + Math.max(0, g.values[i]), 0), f = pctFn(tot);
       return `<tr class="${focusCls(i)}"><td>${monthLabel(m)}</td>` + d.groups.map(g => `<td class="num">${pct ? f(g.values[i]) : yen(g.values[i])}</td>`).join('') +
-        `<td class="num">${pct ? (tot > 0 ? '100%' : '—') : yen(tot)}</td></tr>`;
+        `<td class="num">${pct ? (tot > 0 ? '100.0%' : '—') : yen(tot)}</td></tr>`;
     }).reverse().join(''));
   }
-  ['sp-inc', 'sp-exp', 'sp-net', 'sp-sav'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
+  // 1ヶ月の収支：中項目別（割合つき）とグループ別
+  const pctOf = pctFn(catItems.reduce((a, it) => a + Math.max(0, it.value), 0));
+  document.getElementById('ch-cats').innerHTML = `<table class="dash-table"><thead><tr><th>大項目</th><th>中項目</th><th class="num">この月</th><th class="num">割合</th><th class="num">月平均</th></tr></thead><tbody>` +
+    catItems.map(it => `<tr data-key="${esc(it.key)}" style="cursor:pointer"${dash.stack === 'cat' && it.key === dash.cat ? ' class="focus"' : ''}><td>${esc(it.major)}</td><td>${esc(it.label)}</td><td class="num">${yen(it.value)}</td><td class="num">${pctOf(it.value)}</td><td class="num">${yen(Math.round(it.avg))}</td></tr>`).join('') + '</tbody></table>';
+  document.querySelectorAll('#ch-cats tr[data-key]').forEach(tr => tr.addEventListener('click', () => { dash.cat = tr.dataset.key; dash.stack = 'cat'; renderDash(); }));
+  const gTotal = groupItems.reduce((a, g) => a + g.value, 0), gPct = pctFn(gTotal);
+  document.getElementById('ch-donut').innerHTML = table(['内訳', '金額', '割合'],
+    groupItems.filter(g => g.value > 0).map(g => `<tr><td>${esc(g.name)}</td><td class="num">${yen(g.value)}</td><td class="num">${gPct(g.value)}</td></tr>`).join('') +
+    `<tr class="focus"><td>合計</td><td class="num">${yen(gTotal)}</td><td class="num">100.0%</td></tr>`);
+  if (hasSaving) {
+    let acc = 0; const cum = d.saving.map(v => (acc += v));
+    document.getElementById('ch-saving').innerHTML = table(['月', '貯蓄・投資', '累計'],
+      M.map((m, i) => `<tr class="${focusCls(i)}"><td>${monthLabel(m)}</td><td class="num">${yen(d.saving[i])}</td><td class="num">${yen(cum[i])}</td></tr>`).reverse().join(''));
+  }
 }
 function syncHeaderHeight() {
   const h = document.querySelector('header');
@@ -1043,20 +1030,34 @@ function filteredTxs() {
     if (filters.cat && filters.cat !== 'none' && t.category_id !== filters.cat) return false;
     if (filters.status === 'active' && t.status !== 'active') return false;
     if (filters.status === 'excluded' && t.status !== 'excluded') return false;
-    if (filters.status === 'review' && !t.needs_review) return false;
+    if (filters.status === 'review' && !needsCheck(t)) return false;
     if (q && !(`${t.content} ${t.memo} ${t.account}`.toLowerCase().includes(q))) return false;
     return true;
   });
 }
+/* 要確認＝内容の確認が必要な明細（needs_review）と、メモが未確認の明細（memo_checked=false） */
+function needsCheck(t) { return t.needs_review || t.memo_checked === false; }
 function renderList() {
   const list = filteredTxs();
-  document.getElementById('review-help').hidden = filters.status !== 'review';
+  const reviewMode = filters.status === 'review';
+  document.getElementById('review-help').hidden = !reviewMode;
   const act = list.filter(t => t.status === 'active');
   const inc = act.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0);
   const exp = act.filter(t => t.amount < 0).reduce((s, t) => s - t.amount, 0);
+  const nMemo = list.filter(t => t.memo_checked === false).length, nRev = list.filter(t => t.needs_review).length;
   document.getElementById('list-summary').innerHTML =
     `<span>${fmt(list.length)} 件</span><span>集計対象の入金 <b>${yen(inc)}</b></span><span>集計対象の出金 <b>${yen(exp)}</b></span>` +
-    `<span>要確認 <b>${fmt(list.filter(t => t.needs_review).length)}</b> 件</span>`;
+    `<span>内容の要確認 <b>${fmt(nRev)}</b> 件</span><span>メモ未確認 <b>${fmt(nMemo)}</b> 件</span>`;
+  // メモの一括保存（要確認の画面だけ）
+  const sugg = new Map();
+  if (reviewMode) for (const t of list) if (t.memo_checked === false) sugg.set(t.id, memoSuggestion(t));
+  const nHigh = [...sugg.values()].filter(x => x.level === 'high' && x.memo).length;
+  const nAny = [...sugg.values()].filter(x => x.memo).length;
+  document.getElementById('memo-bulk').style.display = reviewMode && sugg.size ? 'flex' : 'none';
+  document.getElementById('memo-approve-high').textContent = `確度 高 の提案をすべて保存（${fmt(nHigh)} 件）`;
+  document.getElementById('memo-approve-high').disabled = !nHigh;
+  document.getElementById('memo-approve-all').textContent = `提案をすべて保存（${fmt(nAny)} 件）`;
+  document.getElementById('memo-approve-all').disabled = !nAny;
   const rows = list.slice(0, shownLimit).map(t => {
     const c = catById.get(t.category_id);
     const raw = t.raw || {};
@@ -1065,24 +1066,44 @@ function renderList() {
     const state = [];
     if (t.status === 'excluded') state.push(`<span class="tag">${esc(Budget.EXCLUDE_REASONS[t.exclude_reason] || '対象外')}</span>`);
     if (t.needs_review) state.push(`<span class="tag amber" title="${esc(t.review_reason || '')}">要確認</span>`);
+    if (t.memo_checked === false && !reviewMode) state.push(`<span class="tag">メモ未確認</span>`);
     if (t.settlement_id) state.push(`<span class="tag green">精算済</span>`);
     if (Budget.isFill(t)) state.push(`<span class="tag amber">補完</span>`);
     else if (t.source === 'manual') state.push(`<span class="tag">手入力</span>`);
     if ((t.edited_fields || []).length) state.push(`<span class="tag" title="手で直した項目：${esc(t.edited_fields.join(', '))}">修正済</span>`);
+    let memoCell;
+    if (sugg.has(t.id)) {
+      const sg = sugg.get(t.id);
+      const tag = sg.level ? `<span class="${LEVEL_TAG[sg.level][1]}">${LEVEL_TAG[sg.level][0]}</span>` : '<span class="tag">提案なし</span>';
+      const chips = sg.candidates.filter(x => x !== sg.memo).map(x => `<button class="chip" data-memo="${esc(x)}">${esc(x)}</button>`).join('');
+      memoCell = `<td class="memo-cell" onclick="event.stopPropagation()">
+        <div class="memo-line"><input class="memo-in" value="${esc(sg.memo)}" data-sugg="${esc(sg.memo)}" placeholder="メモを入力"><button class="ghost memo-save">保存</button>${tag}</div>
+        ${chips ? `<div class="chips">${chips}</div>` : ''}</td>`;
+    } else if (t.memo_checked === false) {
+      memoCell = `<td><span class="orig">提案：${esc(memoSuggestion(t).memo || 'なし')}</span></td>`;
+    } else memoCell = `<td>${esc(t.memo)}</td>`;
     return `<tr class="${t.status === 'excluded' ? 'excluded' : ''} ${t.needs_review ? 'review' : ''} clickable" data-id="${t.id}">
       <td onclick="event.stopPropagation()"><input type="checkbox" data-id="${t.id}" ${selected.has(t.id) ? 'checked' : ''} onchange="toggleOne('${t.id}', this.checked)"></td>
-      <td class="num" style="text-align:left">${esc(t.date.slice(5).replace('-', '/'))}</td>
+      <td class="num" style="text-align:left">${esc((reviewMode ? t.date.slice(2) : t.date.slice(5)).replace(/-/g, '/'))}</td>
       <td class="content">${esc(t.content)}</td>
-      <td class="num ${t.amount > 0 ? 'pos' : 'neg'}">${yen(t.amount)}</td>
-      <td title="${esc(t.account)}">${esc(shortAccount(t.account))}</td>
+      ${memoCell}
       <td>${c ? esc(catLabel(c)) : (t.status === 'excluded' ? '<span class="muted">—</span>' : '<span class="tag red">未設定</span>')}${changed || (!c && t.status !== 'excluded') ? `<div class="orig">元：${esc(orig)}</div>` : ''}</td>
-      <td>${t.memo_checked === false ? `<span class="orig">提案：${esc(memoSuggestion(t).memo || 'なし')}</span>` : esc(t.memo)}</td>
+      <td title="${esc(t.account)}">${esc(shortAccount(t.account))}</td>
+      <td class="num ${t.amount > 0 ? 'pos' : 'neg'}">${yen(t.amount)}</td>
       <td>${state.join(' ')}${t.needs_review && t.review_reason ? `<div class="orig">${esc(t.review_reason)}</div>` : ''}</td>
     </tr>`;
   });
-  document.getElementById('tx-body').innerHTML = rows.join('') ||
-    `<tr><td colspan="8" class="muted" style="padding:24px;text-align:center">${txs.length ? '条件に合う明細はありません' : 'まだ明細がありません。「取り込み」から過去分を取り込んでください。'}</td></tr>`;
-  document.querySelectorAll('#tx-body tr[data-id]').forEach(tr => tr.addEventListener('click', () => openEditor(tr.dataset.id)));
+  const body = document.getElementById('tx-body');
+  body.innerHTML = rows.join('') ||
+    `<tr><td colspan="8" class="muted" style="padding:24px;text-align:center">${txs.length ? (reviewMode ? '確認が必要な明細はありません' : '条件に合う明細はありません') : 'まだ明細がありません。「取り込み」から過去分を取り込んでください。'}</td></tr>`;
+  body.querySelectorAll('tr[data-id]').forEach(tr => tr.addEventListener('click', () => openEditor(tr.dataset.id)));
+  body.querySelectorAll('tr[data-id] .memo-in').forEach(input => {
+    const tr = input.closest('tr'), btn = tr.querySelector('.memo-save');
+    input.addEventListener('input', () => btn.classList.toggle('edit', input.value.trim() !== input.dataset.sugg));
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveMemoRow(tr, input.value); } });
+    btn.addEventListener('click', () => saveMemoRow(tr, input.value));
+    tr.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => { input.value = c.dataset.memo; saveMemoRow(tr, c.dataset.memo); }));
+  });
   document.getElementById('tx-more').innerHTML = list.length > shownLimit
     ? `<button class="ghost" onclick="shownLimit += 500; renderList()">さらに表示（残り ${fmt(list.length - shownLimit)} 件）</button>` : '';
   updateBulkbar();
@@ -1154,7 +1175,7 @@ function openEditor(id) {
       <label>口座${mark('account')}<input id="ed-account" list="ed-accounts" value="${esc(v.account)}"><datalist id="ed-accounts">${accounts.map(a => `<option value="${esc(a)}">`).join('')}</datalist></label>
       </div>
       <label>カテゴリ${mark('category')}${catPicker('ed-cat', v.category_id, true)}</label>
-      <label>メモ${mark('memo')}<input id="ed-memo" value="${esc(v.memo)}" ${t && t.memo_checked === false ? `placeholder="提案：${esc(memoSuggestion(t).memo || '')}"` : ''}></label>
+      <label>メモ${mark('memo')}<input id="ed-memo" value="${esc(t && t.memo_checked === false && !v.memo ? (memoSuggestion(t).memo || '') : v.memo)}" ${t && t.memo_checked === false ? `placeholder="メモを入力"` : ''}>${t && t.memo_checked === false && memoSuggestion(t).memo && !v.memo ? '<span class="orig">これまでの傾向からの提案を入れてあります</span>' : ''}</label>
       ${t && t.needs_review ? `<label class="check"><input type="checkbox" id="ed-review"> 要確認のまま残す（あとでもう一度見たいとき）</label>` : ''}
     </div>
     ${t && t.amount < 0 && !(catById.get(t.category_id) || {}).minor?.includes('立替') ? `
@@ -1535,75 +1556,24 @@ function uncheckedMemoTxs() {
   return txs.filter(t => t.memo_checked === false).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id < b.id ? -1 : 1));
 }
 function updateMemoBadge() {
-  const n = txs.filter(t => t.memo_checked === false).length;
-  const b = document.getElementById('memo-badge');
+  // 要確認のバッジ（内容の確認＋メモ未確認）
+  const n = txs.filter(needsCheck).length;
+  const b = document.getElementById('review-badge');
   b.hidden = !n; b.textContent = n;
 }
-function renderMemo() {
-  const list = uncheckedMemoTxs();
-  const sugg = new Map(list.map(t => [t.id, memoSuggestion(t)]));
-  const nHigh = list.filter(t => sugg.get(t.id).level === 'high').length;
-  const nAny = list.filter(t => sugg.get(t.id).memo).length;
-  document.getElementById('memo-summary').innerHTML = list.length
-    ? `<span>未確認 <b>${fmt(list.length)}</b> 件</span><span>提案あり <b>${fmt(nAny)}</b> 件（うち確度 高 <b>${fmt(nHigh)}</b> 件）</span>`
-    : '';
-  document.getElementById('memo-bulk').style.display = list.length ? 'flex' : 'none';
-  document.getElementById('memo-approve-high').textContent = `確度 高 の提案をすべて承認（${fmt(nHigh)} 件）`;
-  document.getElementById('memo-approve-high').disabled = !nHigh;
-  document.getElementById('memo-approve-all').textContent = `提案をすべて承認（${fmt(nAny)} 件）`;
-  document.getElementById('memo-approve-all').disabled = !nAny;
-  const body = document.getElementById('memo-body');
-  if (!list.length) {
-    body.innerHTML = `<tr><td colspan="7" class="muted" style="padding:24px;text-align:center">確認待ちのメモはありません。MF の CSV を取り込むと、メモが空の明細がここに並びます。</td></tr>`;
-    return;
-  }
-  body.innerHTML = list.map(t => {
-    const s = sugg.get(t.id);
-    const tag = s.level ? `<span class="${LEVEL_TAG[s.level][1]}">${LEVEL_TAG[s.level][0]}</span>` : '<span class="tag">提案なし</span>';
-    const chips = s.candidates.filter(c => c !== s.memo).map(c => `<button class="chip" data-memo="${esc(c)}">${esc(c)}</button>`).join('');
-    return `<tr data-id="${t.id}">
-      <td class="num" style="text-align:left">${esc(t.date)}</td>
-      <td class="content">${esc(t.content)}</td>
-      <td class="num">${yen(t.amount)}</td>
-      <td>${esc(shortAccount(t.account))}</td>
-      <td>${t.category_id ? esc(catLabel(catById.get(t.category_id))) : '<span class="bad">未設定</span>'}</td>
-      <td class="memo-cell">
-        <div class="memo-line"><input class="memo-in" value="${esc(s.memo)}" data-sugg="${esc(s.memo)}" placeholder="メモを入力">${tag}</div>
-        ${chips ? `<div class="chips">${chips}</div>` : ''}
-      </td>
-      <td class="memo-op"><button class="ghost memo-save">${s.memo ? '承認' : 'メモなしで確認'}</button></td>
-    </tr>`;
-  }).join('');
-  body.querySelectorAll('tr[data-id]').forEach(tr => {
-    const input = tr.querySelector('.memo-in'), btn = tr.querySelector('.memo-save');
-    const label = () => {
-      const v = input.value.trim(), sg = input.dataset.sugg;
-      btn.textContent = v === sg ? (v ? '承認' : 'メモなしで確認') : (v ? '修正して保存' : 'メモなしで確認');
-      btn.classList.toggle('edit', v !== sg);
-    };
-    input.addEventListener('input', label);
-    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveMemoRow(tr, input.value); } });
-    btn.addEventListener('click', () => saveMemoRow(tr, input.value));
-    tr.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => { input.value = c.dataset.memo; saveMemoRow(tr, c.dataset.memo); }));
-  });
-  const first = body.querySelector('.memo-in');
-  if (first && !isTouch()) first.focus();
-}
 async function saveMemoRow(tr, value) {
-  if (tr.classList.contains('done') || tr.classList.contains('saving')) return;
+  if (tr.classList.contains('memo-done') || tr.classList.contains('saving')) return;
   const t = txs.find(x => x.id === tr.dataset.id);
   const memo = value.trim();
-  const approved = memo === tr.querySelector('.memo-in').dataset.sugg;
   tr.classList.add('saving');
   try {
     await saveMemos([{ t, memo }]);
   } catch (e) { tr.classList.remove('saving'); return; }
-  tr.classList.remove('saving'); tr.classList.add('done');
-  tr.querySelector('.memo-in').disabled = true;
-  tr.querySelectorAll('.chip').forEach(c => { c.disabled = true; });
-  tr.querySelector('.memo-op').innerHTML = `<span class="ok">✓ ${memo ? (approved ? '承認' : '修正') : 'メモなし'}</span>`;
-  const next = [...document.querySelectorAll('#memo-body tr[data-id]:not(.done) .memo-in')].find(i => tr.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING)
-    || document.querySelector('#memo-body tr[data-id]:not(.done) .memo-in');
+  tr.classList.remove('saving'); tr.classList.add('memo-done');
+  if (!t.needs_review) tr.classList.add('done');
+  tr.querySelector('.memo-cell').innerHTML = `${esc(memo)} <span class="ok">✓ 保存</span>`;
+  const inputs = [...document.querySelectorAll('#tx-body tr[data-id]:not(.memo-done) .memo-in')];
+  const next = inputs.find(i => tr.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING) || inputs[0];
   if (next) { if (isTouch()) next.closest('tr').scrollIntoView({ block: 'center', behavior: 'smooth' }); else { next.focus(); next.select(); } }
   updateMemoBadge();
 }
@@ -1636,7 +1606,8 @@ async function saveMemos(items) {
 async function approveMemoSuggestions(onlyHigh) {
   const items = [];
   for (const t of uncheckedMemoTxs()) {
-    const tr = document.querySelector(`#memo-body tr[data-id="${t.id}"]`);
+    const tr = document.querySelector(`#tx-body tr[data-id="${t.id}"]`);
+    if (!tr || !tr.querySelector('.memo-in')) continue; // 画面に出ていない行は触らない
     const input = tr && tr.querySelector('.memo-in');
     const s = memoSuggestion(t);
     if (!s.memo || (onlyHigh && s.level !== 'high')) continue;
@@ -1645,14 +1616,13 @@ async function approveMemoSuggestions(onlyHigh) {
   }
   if (!items.length) return;
   await saveMemos(items);
-  toast(`${fmt(items.length)} 件の提案を承認しました`);
-  updateMemoBadge();
-  renderMemo();
+  toast(`${fmt(items.length)} 件の提案を保存しました`);
+  renderAll();
 }
 
 /* ── 自動取得の受け口（au PAY の利用通知メール） ──
    Gmail のスクリプトが budget_inbox にメール本文を送ってくる。アプリを開いたときにまだの分を読み、
-   過去の同じお店の記録からカテゴリを付けて明細にする（決めきれないものは要確認、メモは「メモ確認」へ）。 */
+   過去の同じお店の記録からカテゴリを付けて明細にする（決めきれないものもメモの確認も「要確認」へ）。 */
 let inboxBusy = false, inboxCheckedAt = 0;
 async function processInbox() {
   if (inboxBusy) return;
@@ -1720,7 +1690,7 @@ async function renderAuPayBox() {
     }
     box.innerHTML = `
       <p>au PAY を使うたびに届く利用通知メール（Gmail）を、自動で明細にします。Gmail に小さなスクリプトを置くと週に 1 回（月曜の朝）メールをまとめて送ってきて、そのあとこのアプリを開いたときに明細になります。すぐ取り込みたいときは、スクリプトの画面で「sendAuPayMails」を実行してください。
-        カテゴリは同じお店の過去の記録から付け、決めきれないものは「要確認」、メモは「メモ確認」に回ります。</p>
+        カテゴリは同じお店の過去の記録から付け、決めきれないものとメモの確認は「要確認」に並びます。</p>
       ${toks.length ? `<table style="max-width:640px;margin-top:10px"><thead><tr><th>連携用の鍵</th><th>作った日</th><th>最後に届いた</th><th></th></tr></thead><tbody>
         ${toks.map(t => `<tr><td>${esc(t.label || '鍵')}</td><td>${esc(when(t.created_at))}</td><td>${t.last_used_at ? esc(when(t.last_used_at)) : '<span class="warn">まだ届いていません</span>'}</td>
           <td><button class="ghost" onclick="deleteIngestToken('${t.id}')">消す</button></td></tr>`).join('')}</tbody></table>` : ''}

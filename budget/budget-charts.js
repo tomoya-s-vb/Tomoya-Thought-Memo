@@ -23,6 +23,8 @@
   }
 
   /* 金額の書き方：軸は「万」単位にまとめ、ツールチップや値ラベルは円で全部書く */
+  /* 割合はいつも小数第1位まで書く（例：21.0%） */
+  function pctStr(p) { return (Math.round(p * 10) / 10).toFixed(1) + '%'; }
   function yen(n) { return (n < 0 ? '-' : '') + '¥' + Math.abs(Math.round(n)).toLocaleString('ja-JP'); }
   function axisYen(v, step) {
     if (Math.abs(step) >= 10000) {
@@ -186,7 +188,7 @@
     const { svg, plot } = frame(chartBox, opts.height || 280, { l: 56, r: 56, t: 12, b: 26 });
     const totals = months.map((_, i) => groups.reduce((s, g) => s + Math.max(0, g.values[i]), 0));
     const scale = pct ? { lo: 0, hi: 100, step: 25, ticks: [0, 25, 50, 75, 100] } : niceScale(0, Math.max(...totals, 1));
-    const yOf = yAxis(svg, plot, scale, pct ? v => v + '%' : null);
+    const yOf = yAxis(svg, plot, scale, pct ? v => pctStr(v) : null);
     const band = plot.w / months.length;
     const bw = Math.min(24, band * 0.62);
     const xOf = i => plot.x + band * i + band / 2;
@@ -196,7 +198,7 @@
       svg.insertBefore(bg, svg.firstChild);
     }
     const share = (v, i) => totals[i] > 0 ? v / totals[i] * 100 : 0;
-    const pctText = p => (p >= 10 ? Math.round(p) : Math.round(p * 10) / 10) + '%';
+    const pctText = pctStr;
     const totalRow = i => ({ value: yen(totals[i]), label: 'この月の支出合計' });
     const GAP = 2;
     months.forEach((m, i) => {
@@ -382,6 +384,7 @@
       const hitR = el('rect', { x: plot.x + band * i, y: plot.y, width: band, height: plot.h, fill: 'transparent' }, svg);
       hitR.addEventListener('pointermove', evt => showTip(evt, monthTick(months[i], 0, months), [
         { value: yen(v), label: opts.name || '', color: opts.color },
+        ...(opts.extraRows ? opts.extraRows(i) : []),
         ...(opts.avg != null ? [{ value: yen(opts.avg), label: '期間の月平均', color: css('--text'), line: true }] : []),
       ]));
       hitR.addEventListener('pointerleave', hideTip);
@@ -399,7 +402,7 @@
     const wrap = document.createElement('div'); wrap.className = 'donut-wrap'; container.appendChild(wrap);
     const size = opts.size || 200, r = size / 2, r0 = r * 0.6;
     const svg = el('svg', { width: size, height: size, viewBox: `0 0 ${size} ${size}`, role: 'img', class: 'donut' }, wrap);
-    const pctText = v => { const p = total > 0 ? v / total * 100 : 0; return (p >= 10 ? Math.round(p) : Math.round(p * 10) / 10) + '%'; };
+    const pctText = v => pctStr(total > 0 ? v / total * 100 : 0);
     const pt = (a, rr) => [r + rr * Math.sin(a), r - rr * Math.cos(a)];
     let a0 = 0;
     for (const it of items) {
@@ -448,5 +451,5 @@
     if (focus != null && focus >= 0) el('circle', { cx: xOf(focus), cy: yOf(values[focus]), r: 4, fill: css('--s1'), stroke: css('--surface'), 'stroke-width': 2 }, svg);
   }
 
-  root.BudgetCharts = { lineChart, flowChart, stackedColumns, hBars, columns, donut, sparkline, hideTip, yen, monthTick };
+  root.BudgetCharts = { lineChart, flowChart, stackedColumns, hBars, columns, donut, sparkline, hideTip, yen, pctStr, monthTick };
 })(window);
