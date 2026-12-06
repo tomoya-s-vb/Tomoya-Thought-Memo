@@ -353,28 +353,85 @@
   /* ── 1系列の縦棒（あるカテゴリの推移）。注目月だけ色を付け、ほかは控えめの灰色 ──
      opts: { months, values, color, focus, avg, onClick(i) } */
   function columns(container, opts) {
+    // 1つの中項目の月ごとの額。左右の余白と注目する月の帯は、ほかの推移のグラフとそろえる
     const { months, values } = opts;
     container.replaceChildren();
-    const { svg, plot } = frame(container, opts.height || 200, { l: 52, r: 76, t: 12, b: 26 });
-    const scale = niceScale(Math.min(0, ...values), Math.max(...values, 1));
+    const { svg, plot } = frame(container, opts.height || 280, { l: 56, r: 56, t: 12, b: 26 });
+    const scale = niceScale(Math.min(0, ...values), Math.max(...values, opts.avg || 0, 1));
     const yOf = yAxis(svg, plot, scale);
     const band = plot.w / months.length;
     const bw = Math.min(24, band * 0.62);
     const xOf = i => plot.x + band * i + band / 2;
     xAxis(svg, plot, months, xOf);
+    if (opts.focus != null && opts.focus >= 0) {
+      const bg = el('rect', { x: plot.x + band * opts.focus, y: plot.y, width: band, height: plot.h, fill: css('--soft') });
+      svg.insertBefore(bg, svg.firstChild);
+    }
     values.forEach((v, i) => {
       const y = yOf(Math.max(0, v)), y0 = yOf(0);
-      const color = i === opts.focus ? opts.color : css('--deemph');
-      el('path', { d: barPath(xOf(i) - bw / 2, Math.min(y, y0), bw, Math.abs(y0 - y), 4, v >= 0), fill: color }, svg);
-      const hitR = el('rect', { x: plot.x + band * i, y: plot.y, width: band, height: plot.h, fill: 'transparent' }, svg);
-      hitR.addEventListener('pointermove', evt => showTip(evt, monthTick(months[i], 0, months), [{ value: yen(v), label: opts.name || '', color }]));
-      hitR.addEventListener('pointerleave', hideTip);
-      if (opts.onClick) { hitR.style.cursor = 'pointer'; hitR.addEventListener('click', () => opts.onClick(i)); }
+      el('path', { d: barPath(xOf(i) - bw / 2, Math.min(y, y0), bw, Math.abs(y0 - y), 4, v >= 0), fill: opts.color, class: 'chart-mark' }, svg);
     });
     if (opts.avg != null) {
       const y = yOf(opts.avg);
-      el('line', { x1: plot.x, x2: plot.x + plot.w, y1: y, y2: y, stroke: css('--text'), 'stroke-width': 1 }, svg);
-      text(svg, plot.x + plot.w + 6, y + 4, `平均 ${yen(opts.avg)}`, { fill: css('--text') });
+      el('line', { x1: plot.x, x2: plot.x + plot.w, y1: y, y2: y, stroke: css('--text'), 'stroke-width': 1, 'stroke-dasharray': '4 3' }, svg);
+      text(svg, plot.x + plot.w + 6, y - 2, '平均', { fill: css('--text2') });
+      text(svg, plot.x + plot.w + 6, y + 11, axisYen(opts.avg, scale.step), { fill: css('--text2'), class: 'chart-num' });
+    }
+    // 当たり判定は月の帯全体（棒の上に重ねる）
+    values.forEach((v, i) => {
+      const hitR = el('rect', { x: plot.x + band * i, y: plot.y, width: band, height: plot.h, fill: 'transparent' }, svg);
+      hitR.addEventListener('pointermove', evt => showTip(evt, monthTick(months[i], 0, months), [
+        { value: yen(v), label: opts.name || '', color: opts.color },
+        ...(opts.avg != null ? [{ value: yen(opts.avg), label: '期間の月平均', color: css('--text'), line: true }] : []),
+      ]));
+      hitR.addEventListener('pointerleave', hideTip);
+      if (opts.onClick) { hitR.style.cursor = 'pointer'; hitR.addEventListener('click', () => opts.onClick(i)); }
+    });
+  }
+
+  /* ── ドーナツ（1か月の内訳） ──
+     opts: { items:[{name, value, color}], title, size }
+     右（狭い画面では下）に、名前・金額・割合の一覧を添える */
+  function donut(container, opts) {
+    container.replaceChildren();
+    const items = opts.items.filter(it => it.value > 0);
+    const total = items.reduce((a, it) => a + it.value, 0);
+    const wrap = document.createElement('div'); wrap.className = 'donut-wrap'; container.appendChild(wrap);
+    const size = opts.size || 200, r = size / 2, r0 = r * 0.6;
+    const svg = el('svg', { width: size, height: size, viewBox: `0 0 ${size} ${size}`, role: 'img', class: 'donut' }, wrap);
+    const pctText = v => { const p = total > 0 ? v / total * 100 : 0; return (p >= 10 ? Math.round(p) : Math.round(p * 10) / 10) + '%'; };
+    const pt = (a, rr) => [r + rr * Math.sin(a), r - rr * Math.cos(a)];
+    let a0 = 0;
+    for (const it of items) {
+      const a1 = a0 + it.value / total * Math.PI * 2;
+      let d;
+      if (items.length === 1) {
+        d = `M${r},${r - r}A${r},${r} 0 1 1 ${r - 0.01},${0}ZM${r},${r - r0}A${r0},${r0} 0 1 0 ${r + 0.01},${r - r0}Z`;
+      } else {
+        const big = a1 - a0 > Math.PI ? 1 : 0;
+        const [x1, y1] = pt(a0, r), [x2, y2] = pt(a1, r), [x3, y3] = pt(a1, r0), [x4, y4] = pt(a0, r0);
+        d = `M${x1},${y1}A${r},${r} 0 ${big} 1 ${x2},${y2}L${x3},${y3}A${r0},${r0} 0 ${big} 0 ${x4},${y4}Z`;
+      }
+      // 隣とのすき間は面の色の線で作る
+      const p = el('path', { d, fill: it.color, stroke: css('--surface'), 'stroke-width': 2, 'stroke-linejoin': 'round', class: 'chart-mark', 'fill-rule': 'evenodd' }, svg);
+      p.addEventListener('pointermove', evt => showTip(evt, opts.title || '', [
+        { value: pctText(it.value), label: it.name + '（' + yen(it.value) + '）', color: it.color },
+        { value: yen(total), label: 'この月の支出合計' },
+      ]));
+      p.addEventListener('pointerleave', hideTip);
+      a0 = a1;
+    }
+    const t1 = text(svg, r, r - 4, '支出', { 'text-anchor': 'middle', fill: css('--text2'), 'font-size': 12 });
+    const t2 = text(svg, r, r + 16, yen(total), { 'text-anchor': 'middle', fill: css('--text'), 'font-size': 15, 'font-weight': 700, class: 'chart-num' });
+    if (!items.length) t2.textContent = '¥0';
+    const list = document.createElement('div'); list.className = 'donut-list'; wrap.appendChild(list);
+    for (const it of items) {
+      const row = document.createElement('div'); row.className = 'donut-row';
+      const k = document.createElement('i'); k.className = 'chart-key-box'; k.style.background = it.color;
+      const n = document.createElement('span'); n.className = 'donut-name'; n.textContent = it.name;
+      const v = document.createElement('span'); v.className = 'donut-val chart-num'; v.textContent = yen(it.value);
+      const pc = document.createElement('span'); pc.className = 'donut-pct chart-num'; pc.textContent = pctText(it.value);
+      row.append(k, n, v, pc); list.appendChild(row);
     }
   }
 
@@ -391,5 +448,5 @@
     if (focus != null && focus >= 0) el('circle', { cx: xOf(focus), cy: yOf(values[focus]), r: 4, fill: css('--s1'), stroke: css('--surface'), 'stroke-width': 2 }, svg);
   }
 
-  root.BudgetCharts = { lineChart, flowChart, stackedColumns, hBars, columns, sparkline, hideTip, yen, monthTick };
+  root.BudgetCharts = { lineChart, flowChart, stackedColumns, hBars, columns, donut, sparkline, hideTip, yen, monthTick };
 })(window);

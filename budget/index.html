@@ -102,7 +102,7 @@ h3 { font-size: 13px; font-weight: 500; margin: 18px 0 8px; color: var(--text2);
 
 /* 明細一覧 */
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
-.toolbar select, .toolbar input { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.toolbar select, .toolbar input, .dash-sec select, #d-cat { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 .toolbar input[type=search] { width: 200px; }
 .summary-line { display: flex; gap: 18px; font-size: 12px; color: var(--text2); margin-bottom: 8px; flex-wrap: wrap; }
 .summary-line b { font-family: var(--mono); color: var(--text); font-weight: 400; }
@@ -211,6 +211,16 @@ tr.clickable { cursor: pointer; }
 .card-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
 .card-head h2 { margin: 4px 0; }
 .card-head .muted { flex: 1; }
+.dash-sec { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin: 26px 0 12px; }
+.dash-sec:first-child { margin-top: 4px; }
+.dash-sec h2 { margin: 0; font-size: 18px; }
+.dash-sec .muted { font-size: 12px; }
+.donut-wrap { display: flex; align-items: center; gap: 20px 28px; flex-wrap: wrap; }
+.donut { flex: none; }
+.donut-list { flex: 1; min-width: 200px; display: grid; gap: 6px; font-size: 13px; }
+.donut-row { display: grid; grid-template-columns: 12px 1fr auto 4.2em; align-items: center; gap: 8px; }
+.donut-val, .donut-pct { text-align: right; }
+.donut-pct { color: var(--text2); }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; flex: none; }
 .seg button { background: none; border: 0; border-radius: 0; padding: 5px 12px; font-size: 13px; color: var(--text2); }
 .seg button + button { border-left: 1px solid var(--border); }
@@ -370,13 +380,6 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 
     <section class="view" id="view-dash">
       <div class="toolbar">
-        <select id="d-range" onchange="setDash('range', this.value)">
-          <option value="12">直近12か月</option>
-          <option value="24">直近24か月</option>
-          <option value="year">今年</option>
-          <option value="all">全期間</option>
-        </select>
-        <select id="d-focus" onchange="setDash('focus', this.value)"></select>
         <label class="check"><input type="checkbox" id="d-tatekae" onchange="setDash('tatekae', this.checked)">立替払いを支出に含める</label>
         <span style="flex:1"></span>
         <button class="ghost" id="d-table-btn" onclick="setDash('table', !dash.table)">表で見る</button>
@@ -713,7 +716,7 @@ function renderAll() {
 /* ── ダッシュボード ──
    期間の月ごとに、収入・支出・内訳を見る。「注目する月」を選ぶと（グラフの月をクリックしても選べる）、
    その月の中項目別の支出と期間の月平均を並べる。中項目を選ぶと、その中項目の推移を出す。 */
-const dash = { range: '12', focus: '', tatekae: false, table: false, cat: '', share: false };
+const dash = { range: '12', focus: '', tatekae: false, table: false, cat: '', stack: 'yen' };
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 /* 支出の内訳の色（グループごとに固定）。食費=オレンジ、交際費=青、教養・教育=緑、交通費=紫、
    住まい・通信=ピンク、その他固定費=濃い灰色、その他=薄い灰色、立替払い=黄 */
@@ -764,11 +767,8 @@ function drawDash(body) {
   const M = d.months;
   if (!M.includes(dash.focus)) dash.focus = M[M.length - 1];
   const fi = M.indexOf(dash.focus);
-  document.getElementById('d-range').value = dash.range;
   document.getElementById('d-tatekae').checked = dash.tatekae;
   document.getElementById('d-table-btn').textContent = dash.table ? 'グラフで見る' : '表で見る';
-  document.getElementById('d-focus').innerHTML = M.slice().reverse().map(m => `<option value="${m}">注目：${monthLabel(m)}</option>`).join('');
-  document.getElementById('d-focus').value = dash.focus;
 
   // 中項目ごと（注目する月の額と期間の月平均）
   const groupOfKey = new Map(categories.map(c => [Budget.catKey(c.major, c.minor), Budget.vizGroupOf(c)]));
@@ -786,36 +786,55 @@ function drawDash(body) {
   const kpi = (lbl, arr, id) => {
     const v = arr[fi], prev = fi > 0 ? arr[fi - 1] : null, diff = prev == null ? null : v - prev;
     const sign = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + '¥' + Math.abs(Math.round(n)).toLocaleString('ja-JP');
-    return `<div class="kpi"><div class="lbl">${lbl}（${monthLabel(dash.focus)}）</div>
+    return `<div class="kpi"><div class="lbl">${lbl}</div>
       <div class="val">${yen(v)}</div>
       <div class="sub"><span class="nw">${diff == null ? '前月なし' : '前月比 ' + sign(diff)}</span>　<span class="nw">期間の月平均 ${yen(Math.round(avg(arr)))}</span></div>
       <div class="spark" id="${id}"></div></div>`;
   };
   const tatekaeNote = dash.tatekae ? '立替払いを含めています。' : '立替払い（あとで戻ってくるお金）は除いています。';
   const hasSaving = d.saving.some(v => v > 0);
+  const rangeOpts = [['12', '直近12か月'], ['24', '直近24か月'], ['year', '今年'], ['all', '全期間']]
+    .map(([v, l]) => `<option value="${v}"${dash.range === v ? ' selected' : ''}>${l}</option>`).join('');
+  const focusOpts = M.slice().reverse().map(m => `<option value="${m}"${m === dash.focus ? ' selected' : ''}>${monthLabel(m)}</option>`).join('');
+  const segBtn = (k, l) => `<button type="button" id="d-stack-${k}" aria-pressed="${dash.stack === k}" onclick="setDash('stack', '${k}')">${l}</button>`;
+  const catOpts = catItems.slice().sort((a, b) => b.avg - a.avg)
+    .map(it => `<option value="${esc(it.key)}"${it.key === dash.cat ? ' selected' : ''}>${esc(it.major ? it.major + '／' + it.label : it.label)}</option>`).join('');
+  const stackNote = {
+    yen: '月の棒をクリックすると、その月を上の「注目する月」にします。',
+    pct: 'その月の支出を100%としたときの割合です。凡例の%は注目する月の値。',
+    cat: '選んだ中項目の月ごとの額です。点線は期間の月平均。上の「中項目別」の行をクリックしても切り替わります。',
+  }[dash.stack];
   body.innerHTML = `
+    <div class="dash-sec"><h2>この月のようす</h2>
+      <select id="d-focus" aria-label="注目する月" onchange="setDash('focus', this.value)">${focusOpts}</select>
+      <span class="muted">${tatekaeNote}</span></div>
     <div class="kpis${hasSaving ? ' four' : ''}">${kpi('収入', d.income, 'sp-inc')}${kpi('支出', d.expense, 'sp-exp')}${kpi('収支', d.net, 'sp-net')}${hasSaving ? kpi('貯蓄・投資', d.saving, 'sp-sav') : ''}</div>
-    <div class="card">
-      <div class="card-head"><h2>収入・支出と収支の推移</h2><span class="muted">収入は立替の戻りを除いた額です。${tatekaeNote}${hasSaving ? '貯蓄・投資（積立NISA）は支出に含めず、別に数えています。' : ''}</span></div>
-      <div class="chart" id="ch-flow"></div>
-    </div>
-    <div class="card"${dash.table ? ' hidden' : ''}>
-      <div class="card-head"><h2>支出の内訳</h2><span class="muted">${dash.share ? 'その月の支出を100%としたときの割合です。凡例の%は注目する月の値。' : ''}月の棒をクリックすると、その月を「注目する月」にします。</span>
-        <span class="seg" role="group" aria-label="表示の切り替え"><button type="button" id="d-stack-yen" aria-pressed="${!dash.share}" onclick="setDash('share', false)">金額</button><button type="button" id="d-stack-pct" aria-pressed="${dash.share}" onclick="setDash('share', true)">割合</button></span></div>
-      <div class="chart" id="ch-stack"></div>
-    </div>
     <div class="grid2">
       <div class="card">
-        <div class="card-head"><h2>${monthLabel(dash.focus)}の中項目別</h2><span class="muted">${dash.table ? '' : '縦線は期間の月平均。'}クリックすると右に推移を出します。</span></div>
+        <div class="card-head"><h2>中項目別</h2><span class="muted">${dash.table ? '' : '縦線は期間の月平均。'}クリックすると、下の「支出の内訳」にその中項目の推移を出します。</span></div>
         <div class="chart" id="ch-cats"></div>
       </div>
       <div class="card">
-        <div class="card-head"><h2>${selCat ? esc(selCat.label) + 'の推移' : '中項目の推移'}</h2><span class="muted">${selCat ? esc(selCat.major || selCat.group) : ''}</span></div>
-        <div class="chart" id="ch-cat"></div>
+        <div class="card-head"><h2>支出の割合</h2><span class="muted">この月の支出を100%としたときの内訳です。</span></div>
+        <div class="chart" id="ch-donut"></div>
       </div>
+    </div>
+    <div class="dash-sec"><h2>これまでの推移</h2>
+      <select id="d-range" aria-label="期間" onchange="setDash('range', this.value)">${rangeOpts}</select>
+      <span class="muted">${monthLabel(M[0])}〜${monthLabel(M[M.length - 1])}。グラフの月をクリックすると、上の「この月のようす」をその月にします。</span></div>
+    <div class="card">
+      <div class="card-head"><h2>収入・支出と収支の推移</h2><span class="muted">収入は立替の戻りを除いた額です。${hasSaving ? '貯蓄・投資（積立NISA）は支出に含めず、別に数えています。' : ''}</span></div>
+      <div class="chart" id="ch-flow"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>支出の内訳</h2><span class="muted">${stackNote}</span>
+        <span class="seg" role="group" aria-label="表示の切り替え">${segBtn('yen', '金額')}${segBtn('pct', '割合')}${segBtn('cat', '中項目')}</span></div>
+      ${dash.stack === 'cat' && catItems.length ? `<div style="margin:2px 0 8px"><select id="d-cat" aria-label="中項目" onchange="setDash('cat', this.value)">${catOpts}</select></div>` : ''}
+      <div class="chart" id="ch-stack"></div>
     </div>`;
 
-  if (dash.table) { renderDashTables(d, catItems, fi); return; }
+  const groupItems = d.groups.map(g => ({ name: g.name, value: Math.max(0, g.values[fi]), color: groupColor(g.name) }));
+  if (dash.table) { renderDashTables(d, catItems, fi, groupItems); return; }
 
   BudgetCharts.sparkline(document.getElementById('sp-inc'), d.income, fi);
   BudgetCharts.sparkline(document.getElementById('sp-exp'), d.expense, fi);
@@ -827,39 +846,61 @@ function drawDash(body) {
     income: d.income, expense: d.expense, net: d.net, colors: flowColors(),
     extraRows: i => hasSaving ? [{ value: yen(d.saving[i]), label: '貯蓄・投資（支出とは別）' }] : [],
   });
-  BudgetCharts.stackedColumns(document.getElementById('ch-stack'), {
-    months: M, focus: fi, onClick: focusTo, percent: dash.share,
-    groups: d.groups.map(g => ({ name: g.name, values: g.values, color: groupColor(g.name) })),
-  });
+  const stackEl = document.getElementById('ch-stack');
+  if (dash.stack === 'cat') {
+    if (selCat) {
+      BudgetCharts.columns(stackEl, {
+        months: M, values: selCat.values, color: groupColor(selCat.group), focus: fi,
+        avg: selCat.avg, name: selCat.label, onClick: focusTo,
+      });
+    } else stackEl.innerHTML = '<div class="empty-note">この期間の支出はありません。</div>';
+  } else {
+    BudgetCharts.stackedColumns(stackEl, {
+      months: M, focus: fi, onClick: focusTo, percent: dash.stack === 'pct',
+      groups: d.groups.map(g => ({ name: g.name, values: g.values, color: groupColor(g.name) })),
+    });
+  }
   if (catItems.length) {
     BudgetCharts.hBars(document.getElementById('ch-cats'), {
       items: catItems.map(it => ({ key: it.key, label: it.label, group: it.major, value: it.value, avg: it.avg, color: groupColor(it.group) })),
       selected: selCat && selCat.key,
-      onClick: it => { dash.cat = it.key; renderDash(); },
+      onClick: it => { dash.cat = it.key; dash.stack = 'cat'; renderDash(); },
     });
   } else document.getElementById('ch-cats').innerHTML = '<div class="empty-note">この月の支出はありません。</div>';
-  if (selCat) {
-    BudgetCharts.columns(document.getElementById('ch-cat'), {
-      months: M, values: selCat.values, color: groupColor(selCat.group), focus: fi,
-      avg: selCat.avg, name: selCat.label, onClick: focusTo,
-    });
-  }
+  if (groupItems.some(g => g.value > 0)) {
+    BudgetCharts.donut(document.getElementById('ch-donut'), { items: groupItems, title: monthLabel(dash.focus) });
+  } else document.getElementById('ch-donut').innerHTML = '<div class="empty-note">この月の支出はありません。</div>';
 }
-function renderDashTables(d, catItems, fi) {
+function renderDashTables(d, catItems, fi, groupItems) {
   const M = d.months;
-  const monthTotal = catItems.reduce((a, it) => a + Math.max(0, it.value), 0);
-  const pctOf = v => monthTotal > 0 && v > 0 ? (Math.round(v / monthTotal * 1000) / 10).toFixed(1) + '%' : '—';
-  const head = ['月', '収入', '支出', '収支', '貯蓄・投資', ...d.groups.map(g => g.name)];
-  const rows = M.map((m, i) => `<tr class="${i === fi ? 'focus' : ''}"><td>${monthLabel(m)}</td>` +
-    [d.income[i], d.expense[i], d.net[i], d.saving[i], ...d.groups.map(g => g.values[i])].map(v => `<td class="num">${yen(v)}</td>`).join('') + '</tr>').reverse().join('');
-  const flow = `<div class="scroll"><table class="dash-table"><thead><tr>${head.map((h, i) => `<th class="${i ? 'num' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
-  document.getElementById('ch-flow').innerHTML = flow;
+  const pctFn = total => v => total > 0 && v > 0 ? (Math.round(v / total * 1000) / 10).toFixed(1) + '%' : '—';
+  const table = (head, rows, cls = '') => `<div class="scroll"><table class="dash-table"><thead><tr>${head.map((h, i) => `<th class="${i ? 'num' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  // この月：中項目別（割合つき）とグループ別
+  const pctOf = pctFn(catItems.reduce((a, it) => a + Math.max(0, it.value), 0));
   document.getElementById('ch-cats').innerHTML = `<table class="dash-table"><thead><tr><th>大項目</th><th>中項目</th><th class="num">この月</th><th class="num">割合</th><th class="num">月平均</th></tr></thead><tbody>` +
     catItems.map(it => `<tr data-key="${esc(it.key)}" style="cursor:pointer"${it.key === dash.cat ? ' class="focus"' : ''}><td>${esc(it.major)}</td><td>${esc(it.label)}</td><td class="num">${yen(it.value)}</td><td class="num">${pctOf(it.value)}</td><td class="num">${yen(Math.round(it.avg))}</td></tr>`).join('') + '</tbody></table>';
-  document.querySelectorAll('#ch-cats tr[data-key]').forEach(tr => tr.addEventListener('click', () => { dash.cat = tr.dataset.key; renderDash(); }));
-  const sel = catItems.find(it => it.key === dash.cat);
-  document.getElementById('ch-cat').innerHTML = sel ? `<div class="scroll"><table class="dash-table"><thead><tr><th>月</th><th class="num">${esc(sel.label)}</th></tr></thead><tbody>` +
-    M.map((m, i) => `<tr class="${i === fi ? 'focus' : ''}"><td>${monthLabel(m)}</td><td class="num">${yen(sel.values[i])}</td></tr>`).reverse().join('') + '</tbody></table></div>' : '';
+  document.querySelectorAll('#ch-cats tr[data-key]').forEach(tr => tr.addEventListener('click', () => { dash.cat = tr.dataset.key; dash.stack = 'cat'; renderDash(); }));
+  const gTotal = groupItems.reduce((a, g) => a + g.value, 0), gPct = pctFn(gTotal);
+  document.getElementById('ch-donut').innerHTML = table(['内訳', '金額', '割合'],
+    groupItems.filter(g => g.value > 0).map(g => `<tr><td>${esc(g.name)}</td><td class="num">${yen(g.value)}</td><td class="num">${gPct(g.value)}</td></tr>`).join('') +
+    `<tr class="focus"><td>合計</td><td class="num">${yen(gTotal)}</td><td class="num">100%</td></tr>`);
+  // これまで：収支の表と、内訳の表（金額・割合・中項目で切り替え）
+  const focusCls = i => i === fi ? 'focus' : '';
+  document.getElementById('ch-flow').innerHTML = table(['月', '収入', '支出', '収支', '貯蓄・投資'],
+    M.map((m, i) => `<tr class="${focusCls(i)}"><td>${monthLabel(m)}</td>` + [d.income[i], d.expense[i], d.net[i], d.saving[i]].map(v => `<td class="num">${yen(v)}</td>`).join('') + '</tr>').reverse().join(''));
+  const stackEl = document.getElementById('ch-stack');
+  if (dash.stack === 'cat') {
+    const sel = catItems.find(it => it.key === dash.cat);
+    stackEl.innerHTML = sel ? table(['月', sel.label],
+      M.map((m, i) => `<tr class="${focusCls(i)}"><td>${monthLabel(m)}</td><td class="num">${yen(sel.values[i])}</td></tr>`).reverse().join('')) : '';
+  } else {
+    const pct = dash.stack === 'pct';
+    stackEl.innerHTML = table(['月', ...d.groups.map(g => g.name), '合計'], M.map((m, i) => {
+      const tot = d.groups.reduce((a, g) => a + Math.max(0, g.values[i]), 0), f = pctFn(tot);
+      return `<tr class="${focusCls(i)}"><td>${monthLabel(m)}</td>` + d.groups.map(g => `<td class="num">${pct ? f(g.values[i]) : yen(g.values[i])}</td>`).join('') +
+        `<td class="num">${pct ? (tot > 0 ? '100%' : '—') : yen(tot)}</td></tr>`;
+    }).reverse().join(''));
+  }
   ['sp-inc', 'sp-exp', 'sp-net', 'sp-sav'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
 }
 function syncHeaderHeight() {
