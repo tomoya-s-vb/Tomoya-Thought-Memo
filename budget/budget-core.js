@@ -648,9 +648,9 @@
   }
   /* 過去の記録がないときの決まった形（チャージ・ATM の引き出しは、使った先で数えるので対象外） */
   const BANK_BUILTIN = [
-    { test: c => /^JD支払/.test(c) && /AU ?PAY/i.test(c), status: 'excluded', exclude_reason: 'charge', why: 'au PAY へのチャージ' },
-    { test: c => /ペイペイ|PAYPAY/i.test(c), status: 'excluded', exclude_reason: 'charge', why: 'PayPay へのチャージ' },
-    { test: c => /^カードC/.test(c), status: 'excluded', exclude_reason: 'transfer', why: 'ATM で現金を引き出し（財布へ）' },
+    { test: c => /^JD支払/.test(c) && /AU ?PAY/i.test(c), status: 'excluded', exclude_reason: 'charge', why: 'au PAY へのチャージ', to: AUPAY_ACCOUNT },
+    { test: c => /ペイペイ|PAYPAY/i.test(c), status: 'excluded', exclude_reason: 'charge', why: 'PayPay へのチャージ', to: 'Paypay' },
+    { test: c => /^カードC/.test(c), status: 'excluded', exclude_reason: 'transfer', why: 'ATM で現金を引き出し（財布へ）', to: '財布' },
   ];
   const REVIEW_BANK_NEW = '銀行CSV：はじめての内容なので、カテゴリを決めてください';
   const REVIEW_BANK_UNSURE = '銀行CSV：過去の記録で扱いが分かれています。合っているか確かめてください';
@@ -695,6 +695,9 @@
         row.needs_review = true; row.review_reason = REVIEW_NEW_IN_SHEET_MONTH;
       }
       row.memo_checked = row.status !== 'active';
+      // チャージ・引き出しは、お金が移った先の口座も覚えておく（手持ち金額の計算に使う）
+      const dest = BANK_BUILTIN.find(b => b.test(r.content));
+      row.transfer_account = dest && row.status === 'excluded' ? dest.to : null;
       plan.inserts.push(row);
     }
     return plan;
@@ -1028,6 +1031,37 @@
     return { months, income, expense, saving, net: income.map((v, i) => v - expense[i]), tatekaeBack, groups: groupList, byCat };
   }
 
+  /* ── 手持ち金額（口座ごとの残高） ──
+     base: { at: ISO 日時, accounts: [{ account, label, amount }] }。基準の時点の金額に、
+     そのあとの明細を足し引きする。「そのあと」＝基準日より後の日付の明細と、基準日と同じ日付で
+     基準の時刻より後に記録した明細。移し先（transfer_account）のある明細は、移し先の口座にも
+     逆向きに数える（チャージ・引き出し・振替）。ただし移し先の口座に、入ってきた側の明細
+     （集計対象外・金額が逆・3日以内）がすでにあれば、そちらで数える。照合の補完行と重複の明細は数えない。 */
+  function isoDateOf(at) {
+    const d = new Date(at), p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+  function computeBalances(transactions, base, now = new Date()) {
+    if (!base || !base.at || !Array.isArray(base.accounts)) return null;
+    const baseDate = isoDateOf(base.at), baseMs = new Date(base.at).getTime();
+    const after = t => t.date > baseDate || (t.date === baseDate && (t.created_at ? new Date(t.created_at).getTime() : now.getTime()) > baseMs);
+    const rows = base.accounts.map(a => ({ ...a, change: 0, current: Number(a.amount) || 0, txs: [] }));
+    const byName = new Map(rows.map(r => [r.account, r]));
+    const counted = transactions.filter(t => !isFill(t) && t.exclude_reason !== 'duplicate' && after(t));
+    // 移し先の口座にも、入ってきた側の明細（MF などで記録済み）があれば、移し先には足さない（二重に数えない）
+    const used = new Set();
+    const mirrorOf = t => counted.find(u => !used.has(u) && u !== t && u.account === t.transfer_account && u.amount === -t.amount && u.status !== 'active' && Math.abs(daysBetween(u.date, t.date)) <= 3);
+    for (const t of counted) {
+      let toName = t.transfer_account && t.transfer_account !== t.account ? t.transfer_account : null;
+      if (toName) { const m = mirrorOf(t); if (m) { used.add(m); toName = null; } }
+      const from = byName.get(t.account), to = toName ? byName.get(toName) : null;
+      if (from) { from.change += t.amount; from.txs.push({ t, amount: t.amount }); }
+      if (to) { to.change -= t.amount; to.txs.push({ t, amount: -t.amount }); }
+    }
+    for (const r of rows) { r.current = (Number(r.amount) || 0) + r.change; r.txs.sort((a, b) => a.t.date < b.t.date ? 1 : a.t.date > b.t.date ? -1 : 0); }
+    return { at: base.at, baseDate, rows, total: rows.reduce((s, r) => s + r.current, 0) };
+  }
+
   return {
     DEFAULT_CATEGORIES, DEFAULT_RULES, EXCLUDE_REASONS,
     parseAmount, parseDate, parseMonthlySheets, parseSummarySheet,
@@ -1038,5 +1072,6 @@
     BANK_FORMATS, detectBankCsv, parseBankCsv, planBankImport, buildOutcomeHistory, suggestOutcome,
     tatekaeKind, tatekaeLists, suggestSettlements, settlementTotals,
     VIZ_GROUPS, vizGroupOf, monthRange, dashboardData,
+    computeBalances, isoDateOf,
   };
 });

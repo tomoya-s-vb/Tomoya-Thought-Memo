@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="budget-core.js?v=2"></script>
-<script src="budget-charts.js?v=2"></script>
+<script src="budget-core.js?v=3"></script>
+<script src="budget-charts.js?v=3"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /* 色と文字はメモアプリと同じ */
@@ -146,6 +146,7 @@ tr.clickable { cursor: pointer; }
 #editor-back.show { display: block; }
 #editor { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: calc(100vw - 32px); max-width: 520px; max-height: calc(100vh - 48px); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; z-index: 31; padding: 20px 24px; overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 12px 40px rgba(0,0,0,.18); }
 #editor.show { display: block; }
+#editor [hidden] { display: none !important; }
 #editor .ed-form .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 #editor .ed-form .row2 > * { min-width: 0; }
 #editor .ed-form .row2 input:not([type=checkbox]), #editor .ed-form .row2 select { width: 100%; min-width: 0; }
@@ -215,6 +216,25 @@ tr.clickable { cursor: pointer; }
 .dash-sec:first-child { margin-top: 4px; }
 .dash-sec h2 { margin: 0; font-size: 18px; }
 .dash-sec .muted { font-size: 12px; }
+.bal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.bal-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.bal-tile[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.bal-tile.bal-total { background: var(--soft); cursor: default; }
+.bal-name { font-size: 12px; color: var(--text2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bal-now { font-family: var(--mono); font-size: 18px; font-weight: 600; }
+.bal-now.neg { color: var(--red); }
+.bal-diff { font-family: var(--mono); font-size: 11px; color: var(--text2); }
+.bal-detail { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; font-size: 13px; }
+.bal-table { width: 100%; border-collapse: collapse; }
+.bal-table td { padding: 5px 6px; border-bottom: 1px solid var(--border); }
+.bal-table tr { cursor: pointer; }
+.bal-table tr:hover td { background: var(--soft); }
+.bal-table td:first-child { width: 52px; color: var(--text2); font-family: var(--mono); }
+.bal-table td.num { text-align: right; white-space: nowrap; font-family: var(--mono); }
+.bal-ed-head, .bal-ed-row { display: grid; grid-template-columns: 1fr 1.3fr 1fr 32px; gap: 6px; align-items: center; }
+.bal-ed-head { font-size: 11px; color: var(--text2); }
+.bal-ed-row { margin-bottom: 6px; }
+.bal-ed-row input { width: 100%; min-width: 0; }
 .donut-wrap { display: flex; align-items: center; gap: 20px 28px; flex-wrap: wrap; }
 .donut { flex: none; }
 .donut-list { flex: 1; min-width: 200px; display: grid; gap: 6px; font-size: 13px; }
@@ -664,7 +684,7 @@ async function fetchAllRows(table, columns, order, filter = null, part = '') {
 /* 起動を速くするため、最初は直近1年ほど（RECENT_MONTHS か月前の月初から）の明細だけを読んで画面を出し、
    それより前の明細は裏で読む（ensureFullData）。全部の明細が要る処理（取り込み・バックアップ・
    読み替えのやり直し・全期間のグラフなど）は、ensureFullData を待ってから動く。 */
-const TX_COLS = 'id,mf_id,source,raw,date,content,amount,account,memo,memo_checked,category_id,status,exclude_reason,edited_fields,needs_review,review_reason,settlement_id';
+const TX_COLS = 'id,mf_id,source,raw,date,content,amount,account,memo,memo_checked,category_id,status,exclude_reason,edited_fields,needs_review,review_reason,settlement_id,transfer_account,created_at';
 const TX_ORDER = [['date', false], ['id', true]];
 const RECENT_MONTHS = 13;
 let fullLoaded = false, fullLoading = null, recentFrom = null;
@@ -753,7 +773,7 @@ function renderAll() {
 /* ── ダッシュボード ──
    期間の月ごとに、収入・支出・内訳を見る。「注目する月」を選ぶと（グラフの月をクリックしても選べる）、
    その月の中項目別の支出と期間の月平均を並べる。中項目を選ぶと、その中項目の推移を出す。 */
-const dash = { range: '12', focus: '', tatekae: false, table: false, cat: '', stack: 'yen' };
+const dash = { balOpen: '', range: '12', focus: '', tatekae: false, table: false, cat: '', stack: 'yen' };
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 /* 支出の内訳の色（グループごとに固定）。食費=オレンジ、交際費=青、教養・教育=緑、交通費=紫、
    住まい・通信=ピンク、その他固定費=濃い灰色、その他=薄い灰色、立替払い=黄 */
@@ -799,16 +819,104 @@ function renderDash() {
     window.scrollTo(0, keepY);
   }
 }
+/* ── いまの手持ち（口座ごとの残高） ──
+   設定（budget_settings.data.balance）に、基準の日時と口座ごとの金額を持つ。
+   画面の金額は、基準の金額にそのあとの明細を足し引きしたもの（Budget.computeBalances）。 */
+function balanceBase() { return settings.data && settings.data.balance; }
+function fmtAt(at) {
+  const d = new Date(at), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function signedYen(n) { return (n > 0 ? '+' : '') + yen(n); }
+function balanceHtml() {
+  const base = balanceBase();
+  const head = (note, btn) => `<div class="dash-sec"><h2>いまの手持ち</h2><span class="muted">${note}</span><span style="flex:1"></span><button class="ghost" onclick="openBalanceEditor()">${btn}</button></div>`;
+  if (!base) return head('口座ごとの金額を一度入れておくと、そのあとの明細から今の金額を計算します。', '基準の金額を入れる');
+  if (!fullLoaded && Budget.isoDateOf(base.at) < recentFrom) {
+    ensureFullData().then(() => { if (view === 'dash') renderDash(); }).catch(() => {});
+    return head('古い明細を読み込んでいます…', '金額を合わせ直す');
+  }
+  const b = Budget.computeBalances(txs, base);
+  const n = new Set(b.rows.flatMap(r => r.txs.map(x => x.t.id))).size;
+  const tile = r => `<button type="button" class="bal-tile" data-acc="${esc(r.account)}" aria-pressed="${dash.balOpen === r.account}" title="${esc(r.account)}">
+      <span class="bal-name">${esc(r.label || shortAccount(r.account))}</span>
+      <span class="bal-now${r.current < 0 ? ' neg' : ''}">${yen(r.current)}</span>
+      <span class="bal-diff">${r.txs.length ? `${signedYen(r.change)}（${r.txs.length}件）` : '基準のまま'}</span></button>`;
+  const open = b.rows.find(r => r.account === dash.balOpen);
+  const detail = open ? `<div class="bal-detail">
+      <div class="muted" style="margin-bottom:6px">${esc(open.label || open.account)}：基準 ${yen(Number(open.amount) || 0)}${open.txs.length ? '。そのあとの明細（押すと編集できます）' : '。そのあとの明細はまだありません。'}</div>
+      ${open.txs.length ? `<table class="bal-table"><tbody>${open.txs.map(x => `<tr data-id="${esc(x.t.id)}"><td>${esc(x.t.date.slice(5).replace('-', '/'))}</td><td>${esc(x.t.content || '')}${x.amount !== x.t.amount ? `<span class="muted">（${esc(shortAccount(x.t.account))}から）</span>` : x.t.transfer_account ? `<span class="muted">（→ ${esc(shortAccount(x.t.transfer_account))}）</span>` : ''}</td><td class="num">${signedYen(x.amount)}</td></tr>`).join('')}</tbody></table>` : ''}
+    </div>` : '';
+  return head(`${fmtAt(b.at)} の金額に、そのあとの明細 ${n} 件を足し引きしています。口座を押すと中身が見られます。`, '金額を合わせ直す') +
+    `<div class="card bal-card"><div class="bal-grid">
+      <div class="bal-tile bal-total"><span class="bal-name">合計</span><span class="bal-now${b.total < 0 ? ' neg' : ''}">${yen(b.total)}</span><span class="bal-diff">${b.rows.length} 口座</span></div>
+      ${b.rows.map(tile).join('')}</div>${detail}</div>`;
+}
+function bindBalance(body) {
+  body.querySelectorAll('.bal-tile[data-acc]').forEach(el => el.addEventListener('click', () => { dash.balOpen = dash.balOpen === el.dataset.acc ? '' : el.dataset.acc; renderDash(); }));
+  body.querySelectorAll('.bal-table tr[data-id]').forEach(tr => tr.addEventListener('click', () => openEditor(tr.dataset.id)));
+}
+function openBalanceEditor() {
+  closeEditor();
+  const base = balanceBase();
+  const p = n => String(n).padStart(2, '0'), d = new Date();
+  const nowLocal = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  // 合わせ直すときは、いま画面に出ている金額を最初から入れておく（違う口座だけ直せばよい）
+  const cur = base ? Budget.computeBalances(txs, base) : null;
+  const rows = cur ? cur.rows.map(r => ({ account: r.account, label: r.label, amount: r.current })) : [{ account: '', label: '', amount: '' }];
+  const accounts = [...new Set(txs.map(x => x.account).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
+  const rowHtml = r => `<div class="bal-ed-row"><input class="be-label" placeholder="表示名（例：現金）" value="${esc(r.label || '')}"><input class="be-acc" list="be-accounts" placeholder="明細の口座名" value="${esc(r.account || '')}"><input class="be-amt" inputmode="numeric" placeholder="金額" value="${r.amount === '' ? '' : esc(r.amount)}"><button class="ghost" type="button" onclick="this.parentElement.remove()" aria-label="この行を消す">×</button></div>`;
+  document.getElementById('editor').innerHTML = `
+    <div class="ed-head"><h2>${base ? '手持ちの金額を合わせ直す' : '基準の金額を入れる'}</h2><button class="ghost" onclick="closeEditor()">閉じる</button></div>
+    <p class="muted">MF や通帳・アプリで見た、ある時点の口座ごとの金額を入れてください。この時点より後の明細を足し引きして、いまの金額を出します。${base ? '<br>いま画面に出ている金額を入れてあります。実際と違う口座だけ直して保存してください。' : ''}</p>
+    <div class="ed-form">
+      <label>いつの金額か<input type="datetime-local" id="be-at" value="${nowLocal}"></label>
+      <div class="bal-ed-head"><span>表示名</span><span>明細の口座名</span><span>金額（円）</span><span></span></div>
+      <div id="be-rows">${rows.map(rowHtml).join('')}</div>
+      <datalist id="be-accounts">${accounts.map(a => `<option value="${esc(a)}">`).join('')}</datalist>
+      <div><button class="ghost" type="button" id="be-add">口座を足す</button></div>
+    </div>
+    <div class="ed-actions"><button class="primary" onclick="saveBalance()">保存</button></div>`;
+  document.getElementById('be-add').addEventListener('click', () => document.getElementById('be-rows').insertAdjacentHTML('beforeend', rowHtml({ account: '', label: '', amount: '' })));
+  document.getElementById('editor').classList.add('show');
+  document.getElementById('editor-back').classList.add('show');
+}
+async function saveBalance() {
+  const atLocal = document.getElementById('be-at').value;
+  if (!atLocal) { toast('いつの金額かを入れてください'); return; }
+  const accounts = [];
+  for (const row of document.querySelectorAll('#be-rows .bal-ed-row')) {
+    const account = row.querySelector('.be-acc').value.trim(), label = row.querySelector('.be-label').value.trim();
+    const raw = row.querySelector('.be-amt').value.replace(/[,，¥円\s]/g, '');
+    if (!account && !label && !raw) continue;
+    const amount = Number(raw);
+    if (!account) { toast('明細の口座名が空の行があります'); return; }
+    if (raw === '' || !Number.isFinite(amount)) { toast(`${label || account} の金額が数字になっていません`); return; }
+    accounts.push({ account, label: label || account, amount: Math.round(amount) });
+  }
+  if (!accounts.length) { toast('口座を1つ以上入れてください'); return; }
+  const balance = { at: new Date(atLocal).toISOString(), accounts };
+  const data = { ...(settings.data || {}), balance };
+  const { error } = await sb.from('budget_settings').upsert({ user_id: uid, data });
+  if (error) { toast('保存に失敗しました: ' + error.message); return; }
+  settings.data = data;
+  closeEditor();
+  if (view === 'dash') renderDash();
+  toast('手持ちの金額を保存しました');
+}
+
 function drawDash(body) {
+  const bal = balanceHtml();
   // 直近1年より前も使う期間は、古い明細を読み終えてから描く
   if (!fullLoaded && (dash.range === 'all' || dash.range === '24')) {
-    body.innerHTML = '<div class="card empty-note">古い明細を読み込んでいます…</div>';
+    body.innerHTML = bal + '<div class="card empty-note">古い明細を読み込んでいます…</div>';
+    bindBalance(body);
     ensureFullData().then(() => { if (view === 'dash') renderDash(); })
       .catch(e => { body.innerHTML = `<div class="card empty-note">古い明細を読み込めませんでした（${esc(e.message || String(e))}）。<button class="btn" onclick="setDash('range','12')">直近12か月に戻す</button></div>`; });
     return;
   }
   const range = dashMonths();
-  if (!range) { body.innerHTML = '<div class="card empty-note">まだ明細がありません。「取り込み」からデータを入れてください。</div>'; return; }
+  if (!range) { body.innerHTML = bal + '<div class="card empty-note">まだ明細がありません。「取り込み」からデータを入れてください。</div>'; bindBalance(body); return; }
   const d = Budget.dashboardData(txs, catById, { ...range, includeTatekae: dash.tatekae });
   const M = d.months;
   if (!M.includes(dash.focus)) dash.focus = M[M.length - 1];
@@ -858,7 +966,7 @@ function drawDash(body) {
   }[dash.stack];
   const savTotal = d.saving.reduce((a, b) => a + b, 0);
   const sumLine = `<div class="summary-line month-sum"><span>収入 <b>${yen(d.income[fi])}</b></span><span>支出 <b>${yen(d.expense[fi])}</b></span><span>収支 <b class="${d.net[fi] < 0 ? 'neg' : ''}">${yen(d.net[fi])}</b></span>${hasSaving ? `<span>貯蓄・投資 <b>${yen(d.saving[fi])}</b></span>` : ''}</div>`;
-  body.innerHTML = `
+  body.innerHTML = bal + `
     <div class="dash-sec"><h2>過去の履歴</h2>
       <select id="d-range" aria-label="期間" onchange="setDash('range', this.value)">${rangeOpts}</select>
       <span class="muted">${monthLabel(M[0])}〜${monthLabel(M[M.length - 1])}。グラフの月をクリックすると、下の「1ヶ月の収支」をその月にします。</span></div>
@@ -891,6 +999,7 @@ function drawDash(body) {
   }));
 
   const groupItems = d.groups.map(g => ({ name: g.name, value: Math.max(0, g.values[fi]), color: groupColor(g.name) }));
+  bindBalance(body);
   if (dash.table) { renderDashTables(d, catItems, fi, groupItems, hasSaving); return; }
 
   const focusTo = i => { dash.focus = M[i]; renderDash(); };
@@ -999,6 +1108,7 @@ function txRowsForExport() {
       '大項目': c ? c.major : '', '中項目': c ? c.minor : '', 'メモ': t.memo,
       '集計': t.status === 'active' ? '対象' : '対象外',
       '対象外の理由': t.status === 'active' ? '' : (EXCLUDE_LABEL[t.exclude_reason] || t.exclude_reason || ''),
+      'お金の移し先': t.transfer_account || '',
       '要確認': t.needs_review ? '要確認' : '', '要確認の理由': t.review_reason || '',
       '手で直した項目': (t.edited_fields || []).join(','),
       '取り込み元': { mf_csv: 'MF の CSV', sheet_import: 'スプレッドシート', manual: Budget.isFill(t) ? '補完' : '手入力' }[t.source] || t.source,
@@ -1175,7 +1285,7 @@ function renderList() {
       <td class="content">${esc(t.content)}</td>
       ${memoCell}
       <td>${c ? esc(catLabel(c)) : (t.status === 'excluded' ? '<span class="muted">—</span>' : '<span class="tag red">未設定</span>')}${changed || (!c && t.status !== 'excluded') ? `<div class="orig">元：${esc(orig)}</div>` : ''}</td>
-      <td title="${esc(t.account)}">${esc(shortAccount(t.account))}</td>
+      <td title="${esc(t.account)}${t.transfer_account ? ' → ' + esc(t.transfer_account) : ''}">${esc(shortAccount(t.account))}${t.transfer_account ? `<span class="muted"> → ${esc(shortAccount(t.transfer_account))}</span>` : ''}</td>
       <td class="num ${t.amount > 0 ? 'pos' : 'neg'}">${yen(t.amount)}</td>
       <td>${state.join(' ')}${t.needs_review && t.review_reason ? `<div class="orig">${esc(t.review_reason)}</div>` : ''}</td>
     </tr>`;
@@ -1248,7 +1358,7 @@ function openEditor(id) {
       <div class="row2">
       <label>日付${mark('date')}<input type="date" id="ed-date" value="${esc(v.date)}"></label>
       <label>集計${mark('status')}
-        <select id="ed-status"><option value="active" ${v.status === 'active' ? 'selected' : ''}>集計対象</option><option value="excluded" ${v.status === 'excluded' ? 'selected' : ''}>集計対象外</option></select>
+        <select id="ed-status" onchange="document.getElementById('ed-transfer-wrap').hidden = this.value !== 'excluded' && !document.getElementById('ed-transfer').value"><option value="active" ${v.status === 'active' ? 'selected' : ''}>集計対象</option><option value="excluded" ${v.status === 'excluded' ? 'selected' : ''}>集計対象外</option></select>
       </label>
       </div>
       <div class="row2">
@@ -1261,6 +1371,8 @@ function openEditor(id) {
       </label>
       <label>口座${mark('account')}<input id="ed-account" list="ed-accounts" value="${esc(v.account)}"><datalist id="ed-accounts">${accounts.map(a => `<option value="${esc(a)}">`).join('')}</datalist></label>
       </div>
+      <label id="ed-transfer-wrap"${v.status === 'excluded' || v.transfer_account ? '' : ' hidden'}>お金の移し先${mark('transfer')}<input id="ed-transfer" list="ed-accounts" value="${esc(v.transfer_account || '')}" placeholder="なし">
+        <span class="orig">チャージ・ATM での引き出し・自分の口座どうしの振替のとき、お金が入った口座。手持ち金額の計算で、移し先の口座に足します。</span></label>
       <label>カテゴリ${mark('category')}${catPicker('ed-cat', v.category_id, true)}</label>
       <label>メモ${mark('memo')}<input id="ed-memo" value="${esc(t && t.memo_checked === false && !v.memo ? (memoSuggestion(t).memo || '') : v.memo)}" ${t && t.memo_checked === false ? `placeholder="メモを入力"` : ''}>${t && t.memo_checked === false && memoSuggestion(t).memo && !v.memo ? '<span class="orig">これまでの傾向からの提案を入れてあります</span>' : ''}</label>
       ${t && t.needs_review ? `<label class="check"><input type="checkbox" id="ed-review"> 要確認のまま残す（あとでもう一度見たいとき）</label>`
@@ -1322,6 +1434,7 @@ function readEditor() {
     category_id: catPickerValue('ed-cat'),
     memo: document.getElementById('ed-memo').value.trim(),
     status: document.getElementById('ed-status').value,
+    transfer_account: document.getElementById('ed-transfer').value.trim() || null,
     review: document.getElementById('ed-review') ? document.getElementById('ed-review').checked : null,
   };
 }
@@ -1337,7 +1450,7 @@ async function saveEditor() {
         user_id: uid, mf_id: 'manual:' + newId(), source: 'manual', raw: { 手入力: true },
         date: v.date, content: v.content, amount: v.amount, account: v.account, memo: v.memo,
         category_id: v.category_id, status: v.status, exclude_reason: v.status === 'excluded' ? 'manual' : null,
-        needs_review: false, review_reason: null, memo_checked: true, edited_fields: [],
+        transfer_account: v.transfer_account, needs_review: false, review_reason: null, memo_checked: true, edited_fields: [],
       };
       const { data, error } = await sb.from('budget_transactions').insert(row).select().single();
       if (error) throw error;
@@ -1348,6 +1461,7 @@ async function saveEditor() {
       const patch = {}, touched = [];
       for (const f of ['date', 'content', 'amount', 'account', 'memo']) if (v[f] !== t[f]) { patch[f] = v[f]; touched.push(f); }
       if (v.category_id !== (t.category_id || null)) { patch.category_id = v.category_id; touched.push('category'); }
+      if (v.transfer_account !== (t.transfer_account || null)) { patch.transfer_account = v.transfer_account; touched.push('transfer'); }
       if (v.status !== t.status) { patch.status = v.status; patch.exclude_reason = v.status === 'excluded' ? 'manual' : null; touched.push('status'); }
       // 要確認の明細は、保存したら確認済みにする（「要確認のまま残す」に印を付けたときだけ残す）
       if (t.needs_review && v.review !== true) { patch.needs_review = false; patch.review_reason = null; touched.push('review'); }
@@ -1978,6 +2092,7 @@ async function commitBank() {
       date: r.date, content: r.content, amount: r.amount, account: r.account, memo: r.memo || '',
       category_id: r.category_id, status: r.status, exclude_reason: r.exclude_reason,
       needs_review: r.needs_review, review_reason: r.review_reason, memo_checked: r.memo_checked !== false,
+      transfer_account: r.transfer_account || null,
     }));
     for (const part of chunk(ins, 500)) {
       const { error } = await sb.from('budget_transactions').upsert(part, { onConflict: 'user_id,mf_id', ignoreDuplicates: true });
