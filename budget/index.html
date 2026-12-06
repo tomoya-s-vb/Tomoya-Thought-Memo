@@ -17,9 +17,8 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="budget-core.js?v=1"></script>
-<script src="budget-charts.js?v=1"></script>
+<script src="budget-core.js?v=2"></script>
+<script src="budget-charts.js?v=2"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /* 色と文字はメモアプリと同じ */
@@ -602,11 +601,12 @@ async function enterApp(user) {
   document.getElementById('app').classList.add('show');
   syncHeaderHeight();
   try {
-    await ensureDefaults();
-    await loadAll();
-    await processInbox();
+    await loadAll({ first: true });
+    if (await ensureDefaults(categories, rules)) await loadAll();
     document.getElementById('loading').style.display = 'none';
     showView(txs.length ? 'dash' : 'import');
+    // au PAY の受け口は、画面を出してから裏で処理する（新しい明細があれば画面を描き直す）
+    processInbox();
     if (txs.length && (defaultsAdded.rules || defaultsAdded.categories)) {
       const n = await rerunRules(true);
       toast(`読み替えルールが ${defaultsAdded.rules} 件、カテゴリが ${defaultsAdded.categories} 件増えたので、読み替えをやり直しました（${n} 件を更新）`);
@@ -620,17 +620,14 @@ async function enterApp(user) {
    初回は全部を入れる。2回目以降は、アプリの更新で増えた初期値（カテゴリは大項目／中項目、
    ルールは名前で見分ける）だけを足す。ルールが増えたときは、読み替えを自動でやり直す。 */
 let defaultsAdded = { categories: 0, rules: 0 };
-async function ensureDefaults() {
-  const { data: cats, error: e1 } = await sb.from('budget_categories').select('major,minor');
-  if (e1) throw e1;
+/* cats・rs は読み込んだカテゴリとルール。足したものがあれば true を返す（そのときは読み直す） */
+async function ensureDefaults(cats, rs) {
   const haveCat = new Set(cats.map(c => Budget.catKey(c.major, c.minor)));
   const newCats = Budget.DEFAULT_CATEGORIES.filter(c => !haveCat.has(Budget.catKey(c.major, c.minor)));
   if (newCats.length) {
     const { error } = await sb.from('budget_categories').insert(newCats.map(c => ({ ...c, user_id: uid })));
     if (error) throw error;
   }
-  const { data: rs, error: e2 } = await sb.from('budget_rules').select('name');
-  if (e2) throw e2;
   const haveRule = new Set(rs.map(r => r.name));
   const newRules = Budget.DEFAULT_RULES.filter(r => !haveRule.has(r.name));
   if (newRules.length) {
@@ -639,22 +636,30 @@ async function ensureDefaults() {
   }
   // 初回（何もなかったとき）は「追加」とは数えない
   defaultsAdded = { categories: cats.length ? newCats.length : 0, rules: rs.length ? newRules.length : 0 };
+  return newCats.length + newRules.length > 0;
 }
 
 /* ── 読み込み ── */
+/* 1回に取れるのは 1000 行まで。前回の行数を覚えておき、必要そうなページをまとめて同時に取りに行く
+   （明細が数千行あると、1ページずつ順番に待つより速い）。足りなければ続きを取る */
 async function fetchAllRows(table, columns, order) {
-  const out = [];
-  for (let from = 0; ; from += 1000) {
-    let q = sb.from(table).select(columns).range(from, from + 999);
+  const PAGE = 1000;
+  const memoKey = 'budgetRows:' + table;
+  const guess = Math.max(1, Math.ceil((Number(localStorage.getItem(memoKey)) || 0) / PAGE) + 1);
+  const page = async i => {
+    let q = sb.from(table).select(columns).range(i * PAGE, i * PAGE + PAGE - 1);
     for (const [col, asc] of order) q = q.order(col, { ascending: asc });
     const { data, error } = await q;
     if (error) throw error;
-    out.push(...data);
-    if (data.length < 1000) break;
-  }
+    return data;
+  };
+  const pages = await Promise.all(Array.from({ length: guess }, (_, i) => page(i)));
+  while (pages[pages.length - 1].length === PAGE) pages.push(await page(pages.length));
+  const out = pages.flat();
+  try { localStorage.setItem(memoKey, String(out.length)); } catch (e) { /* 覚えられなくても動く */ }
   return out;
 }
-async function loadAll() {
+async function loadAll({ first = false } = {}) {
   const [cats, rs, ts, st, im, stl] = await Promise.all([
     fetchAllRows('budget_categories', '*', [['sort_order', true]]),
     fetchAllRows('budget_rules', '*', [['priority', true]]),
@@ -669,7 +674,7 @@ async function loadAll() {
   catIndex = Budget.buildCatIndex(categories);
   memoIndex = null;
   refreshFilterOptions();
-  renderAll();
+  if (!first) renderAll(); // 起動直後は、このあと showView で描く
 }
 
 /* ── 画面の切り替え ── */
@@ -953,8 +958,23 @@ function txRowsForExport() {
     };
   });
 }
-function downloadBackupXlsx() {
+/* Excel を読み書きするライブラリ（約1MB）は、使うときにはじめて読み込む（起動を速くするため） */
+const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+let xlsxLoading = null;
+function ensureXlsx() {
+  if (window.XLSX) return Promise.resolve();
+  if (!xlsxLoading) xlsxLoading = new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = XLSX_URL;
+    sc.onload = () => resolve();
+    sc.onerror = () => { xlsxLoading = null; reject(new Error('Excel の読み書きの部品を読み込めませんでした。通信を確かめて、もう一度お試しください')); };
+    document.head.appendChild(sc);
+  });
+  return xlsxLoading;
+}
+async function downloadBackupXlsx() {
   document.getElementById('backup-menu').classList.remove('show');
+  try { await ensureXlsx(); } catch (e) { toast(e.message); return; }
   const wb = XLSX.utils.book_new();
   const add = (name, rows, widths) => {
     const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ '（データなし）': '' }]);
@@ -998,8 +1018,9 @@ function downloadBackupXlsx() {
   XLSX.writeFile(wb, `budget-backup-${backupStamp()}.xlsx`);
   toast('Excel のバックアップをダウンロードしました');
 }
-function downloadBackupCsv() {
+async function downloadBackupCsv() {
   document.getElementById('backup-menu').classList.remove('show');
+  try { await ensureXlsx(); } catch (e) { toast(e.message); return; }
   const ws = XLSX.utils.json_to_sheet(txRowsForExport());
   const csv = '﻿' + XLSX.utils.sheet_to_csv(ws);  // 先頭の印（BOM）で、Excel でも文字化けしない
   const a = document.createElement('a');
@@ -1978,6 +1999,7 @@ async function onXlsxChosen(file) {
   if (!file) { box.innerHTML = ''; return; }
   box.innerHTML = '<p class="muted" style="margin-top:12px">読み込み中…</p>';
   try {
+    await ensureXlsx();
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
     const parsed = Budget.parseMonthlySheets(wb, sheetToRows);
     const summary = Budget.parseSummarySheet(wb, sheetToRows);
