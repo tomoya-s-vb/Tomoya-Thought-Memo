@@ -605,7 +605,8 @@ async function enterApp(user) {
     if (await ensureDefaults(categories, rules)) await loadAll();
     document.getElementById('loading').style.display = 'none';
     showView(txs.length ? 'dash' : 'import');
-    // au PAY の受け口は、画面を出してから裏で処理する（新しい明細があれば画面を描き直す）
+    // それより前の明細と、au PAY の受け口は、画面を出してから裏で読む・処理する
+    ensureFullData().catch(e => toast('古い明細を読み込めませんでした: ' + (e.message || e)));
     processInbox();
     if (txs.length && (defaultsAdded.rules || defaultsAdded.categories)) {
       const n = await rerunRules(true);
@@ -642,12 +643,13 @@ async function ensureDefaults(cats, rs) {
 /* ── 読み込み ── */
 /* 1回に取れるのは 1000 行まで。前回の行数を覚えておき、必要そうなページをまとめて同時に取りに行く
    （明細が数千行あると、1ページずつ順番に待つより速い）。足りなければ続きを取る */
-async function fetchAllRows(table, columns, order) {
+async function fetchAllRows(table, columns, order, filter = null, part = '') {
   const PAGE = 1000;
-  const memoKey = 'budgetRows:' + table;
+  const memoKey = 'budgetRows:' + table + (part ? ':' + part : '');
   const guess = Math.max(1, Math.ceil((Number(localStorage.getItem(memoKey)) || 0) / PAGE) + 1);
   const page = async i => {
     let q = sb.from(table).select(columns).range(i * PAGE, i * PAGE + PAGE - 1);
+    if (filter) q = filter(q);
     for (const [col, asc] of order) q = q.order(col, { ascending: asc });
     const { data, error } = await q;
     if (error) throw error;
@@ -659,22 +661,62 @@ async function fetchAllRows(table, columns, order) {
   try { localStorage.setItem(memoKey, String(out.length)); } catch (e) { /* 覚えられなくても動く */ }
   return out;
 }
+/* 起動を速くするため、最初は直近1年ほど（RECENT_MONTHS か月前の月初から）の明細だけを読んで画面を出し、
+   それより前の明細は裏で読む（ensureFullData）。全部の明細が要る処理（取り込み・バックアップ・
+   読み替えのやり直し・全期間のグラフなど）は、ensureFullData を待ってから動く。 */
+const TX_COLS = 'id,mf_id,source,raw,date,content,amount,account,memo,memo_checked,category_id,status,exclude_reason,edited_fields,needs_review,review_reason,settlement_id';
+const TX_ORDER = [['date', false], ['id', true]];
+const RECENT_MONTHS = 13;
+let fullLoaded = false, fullLoading = null, recentFrom = null;
+function recentCutoff() {
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - RECENT_MONTHS);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+}
 async function loadAll({ first = false } = {}) {
+  const recentOnly = first && !fullLoaded;
+  if (recentOnly) recentFrom = recentCutoff();
   const [cats, rs, ts, st, im, stl] = await Promise.all([
     fetchAllRows('budget_categories', '*', [['sort_order', true]]),
     fetchAllRows('budget_rules', '*', [['priority', true]]),
-    fetchAllRows('budget_transactions', 'id,mf_id,source,raw,date,content,amount,account,memo,memo_checked,category_id,status,exclude_reason,edited_fields,needs_review,review_reason,settlement_id', [['date', false], ['id', true]]),
+    recentOnly ? fetchAllRows('budget_transactions', TX_COLS, TX_ORDER, q => q.gte('date', recentFrom), 'recent')
+      : fetchAllRows('budget_transactions', TX_COLS, TX_ORDER),
     sb.from('budget_settings').select('*').maybeSingle(),
     fetchAllRows('budget_imports', '*', [['created_at', false]]),
     fetchAllRows('budget_settlements', '*', [['created_at', false]]),
   ]);
   categories = cats; rules = rs; txs = ts; imports = im; settlements = stl;
+  if (!recentOnly) fullLoaded = true;
   settings = st.data || { data: {} };
   catById = new Map(categories.map(c => [c.id, c]));
   catIndex = Budget.buildCatIndex(categories);
   memoIndex = null;
   refreshFilterOptions();
   if (!first) renderAll(); // 起動直後は、このあと showView で描く
+}
+/* それより前の明細を読み足す。何度呼んでも読むのは1回 */
+function ensureFullData() {
+  if (fullLoaded) return Promise.resolve();
+  if (!fullLoading) {
+    fullLoading = (async () => {
+      const old = await fetchAllRows('budget_transactions', TX_COLS, TX_ORDER, q => q.lt('date', recentFrom), 'old');
+      if (fullLoaded) return; // その間に全部を読み直していた
+      const have = new Set(txs.map(t => t.id));
+      txs = txs.concat(old.filter(t => !have.has(t.id))); // 新しい順のまま（古い分は後ろ）
+      fullLoaded = true;
+      memoIndex = null; // 古いメモも提案に使う
+      afterFullData();
+    })().catch(e => { fullLoading = null; throw e; });
+  }
+  return fullLoading;
+}
+function afterFullData() {
+  refreshFilterOptions();
+  updateMemoBadge();
+  // 入力中の欄があるときは描き直さない（書きかけを消さないため）
+  const a = document.activeElement;
+  if (a && a.matches('input:not([type=checkbox]), textarea, select') && !a.closest('.toolbar')) return;
+  if (view === 'dash') return; // ダッシュボードは、古い明細を待っているときだけ自分で描き直す
+  renderAll();
 }
 
 /* ── 画面の切り替え ── */
@@ -711,7 +753,7 @@ function renderAll() {
 /* ── ダッシュボード ──
    期間の月ごとに、収入・支出・内訳を見る。「注目する月」を選ぶと（グラフの月をクリックしても選べる）、
    その月の中項目別の支出と期間の月平均を並べる。中項目を選ぶと、その中項目の推移を出す。 */
-const dash = { range: 'all', focus: '', tatekae: false, table: false, cat: '', stack: 'yen' };
+const dash = { range: '12', focus: '', tatekae: false, table: false, cat: '', stack: 'yen' };
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 /* 支出の内訳の色（グループごとに固定）。食費=オレンジ、交際費=青、教養・教育=緑、交通費=紫、
    住まい・通信=ピンク、その他固定費=濃い灰色、その他=薄い灰色、立替払い=黄 */
@@ -758,6 +800,13 @@ function renderDash() {
   }
 }
 function drawDash(body) {
+  // 直近1年より前も使う期間は、古い明細を読み終えてから描く
+  if (!fullLoaded && (dash.range === 'all' || dash.range === '24')) {
+    body.innerHTML = '<div class="card empty-note">古い明細を読み込んでいます…</div>';
+    ensureFullData().then(() => { if (view === 'dash') renderDash(); })
+      .catch(e => { body.innerHTML = `<div class="card empty-note">古い明細を読み込めませんでした（${esc(e.message || String(e))}）。<button class="btn" onclick="setDash('range','12')">直近12か月に戻す</button></div>`; });
+    return;
+  }
   const range = dashMonths();
   if (!range) { body.innerHTML = '<div class="card empty-note">まだ明細がありません。「取り込み」からデータを入れてください。</div>'; return; }
   const d = Budget.dashboardData(txs, catById, { ...range, includeTatekae: dash.tatekae });
@@ -782,7 +831,7 @@ function drawDash(body) {
 
   const tatekaeNote = dash.tatekae ? '立替払いを含めています。' : '立替払い（あとで戻ってくるお金）は除いています。';
   const hasSaving = d.saving.some(v => v > 0);
-  const rangeOpts = [['all', '全期間'], ['24', '直近24か月'], ['12', '直近12か月'], ['year', '今年']]
+  const rangeOpts = [['12', '直近12か月'], ['24', '直近24か月'], ['year', '今年'], ['all', '全期間']]
     .map(([v, l]) => `<option value="${v}"${dash.range === v ? ' selected' : ''}>${l}</option>`).join('');
   const focusOpts = M.slice().reverse().map(m => `<option value="${m}"${m === dash.focus ? ' selected' : ''}>${monthLabel(m)}</option>`).join('');
 
@@ -974,7 +1023,7 @@ function ensureXlsx() {
 }
 async function downloadBackupXlsx() {
   document.getElementById('backup-menu').classList.remove('show');
-  try { await ensureXlsx(); } catch (e) { toast(e.message); return; }
+  try { await Promise.all([ensureXlsx(), ensureFullData()]); } catch (e) { toast(e.message); return; }
   const wb = XLSX.utils.book_new();
   const add = (name, rows, widths) => {
     const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ '（データなし）': '' }]);
@@ -1020,7 +1069,7 @@ async function downloadBackupXlsx() {
 }
 async function downloadBackupCsv() {
   document.getElementById('backup-menu').classList.remove('show');
-  try { await ensureXlsx(); } catch (e) { toast(e.message); return; }
+  try { await Promise.all([ensureXlsx(), ensureFullData()]); } catch (e) { toast(e.message); return; }
   const ws = XLSX.utils.json_to_sheet(txRowsForExport());
   const csv = '﻿' + XLSX.utils.sheet_to_csv(ws);  // 先頭の印（BOM）で、Excel でも文字化けしない
   const a = document.createElement('a');
@@ -1674,6 +1723,7 @@ async function processInbox() {
     const { data: items, error } = await sb.from('budget_inbox').select('id,ext_id,body,received_at').is('processed_at', null).order('received_at').limit(500);
     if (error) throw error;
     if (!items.length) return;
+    await ensureFullData(); // 同じお店の過去の記録でカテゴリを決めるので、全部の明細を待つ
     const plan = Budget.planAuPayInbox(items, txs, rules, catIndex, categories);
     const review = plan.inserts.filter(r => r.needs_review).length;
     if (plan.inserts.length) {
@@ -1796,6 +1846,7 @@ async function onCsvChosen(fileList) {
   if (!files.length) { box.innerHTML = ''; return; }
   box.innerHTML = '<p class="muted" style="margin-top:12px">読み込み中…</p>';
   try {
+    await ensureFullData(); // 過去の記録と突き合わせるので、全部の明細を待つ
     const texts = [];
     for (const f of files) texts.push({ name: f.name, text: Budget.decodeCsvBytes(await f.arrayBuffer()) });
     // 銀行の CSV（三菱UFJ）なら、銀行用の取り込みへ
@@ -1999,7 +2050,7 @@ async function onXlsxChosen(file) {
   if (!file) { box.innerHTML = ''; return; }
   box.innerHTML = '<p class="muted" style="margin-top:12px">読み込み中…</p>';
   try {
-    await ensureXlsx();
+    await Promise.all([ensureXlsx(), ensureFullData()]);
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
     const parsed = Budget.parseMonthlySheets(wb, sheetToRows);
     const summary = Budget.parseSummarySheet(wb, sheetToRows);
@@ -2121,6 +2172,7 @@ function renderImportHistory() {
 /* ── 読み替えのやり直し ──
    手で直した項目（category / status / review）がある明細は対象外。 */
 async function rerunRules(quiet = false) {
+  await ensureFullData();
   const out = quiet ? { set textContent(v) {}, set innerHTML(v) {} } : document.getElementById('rerun-result');
   const groups = new Map();
   let considered = 0;
