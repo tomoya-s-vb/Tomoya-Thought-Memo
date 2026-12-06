@@ -406,10 +406,14 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
       <div class="review-help" id="review-help" hidden>
         <p class="muted">チェックが必要な明細をすべて並べています。<br>
           <b>メモが空の明細</b>：これまでのメモの付け方から提案を入れてあります。よければ「保存」（または <b>Enter</b>）、違えば書き換えて保存。下の候補ボタンを押すと、そのメモでその場で保存します。<br>
-          <b>内容の確認が必要な明細</b>（黄色の「要確認」）：開いて直して保存するか、選んで「確認済みにする」「カテゴリを変更」「集計から外す」をすると、この一覧から消えます。</p>
-        <div id="memo-bulk" style="display:none;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-          <button class="ghost" id="memo-approve-high" onclick="approveMemoSuggestions(true)"></button>
-          <button class="ghost" id="memo-approve-all" onclick="approveMemoSuggestions(false)"></button>
+          <b>内容の確認が必要な明細</b>（黄色の「要確認」）：開いて直して保存するか、選んで「確認済みにする」「カテゴリを変更」「集計から外す」をすると、確認済みになります。</p>
+        <p class="muted">確認が済んだ明細も、ページを読み込み直すまでは「✓ 確認済み」としてここに残ります。間違えたときは、その行を開いて直してください（「要確認に戻す」に印を付けて保存すると、要確認に戻ります）。</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <span id="memo-bulk" style="display:none;gap:8px;flex-wrap:wrap">
+            <button class="ghost" id="memo-approve-high" onclick="approveMemoSuggestions(true)"></button>
+            <button class="ghost" id="memo-approve-all" onclick="approveMemoSuggestions(false)"></button>
+          </span>
+          <button class="ghost" id="hide-reviewed" onclick="hideReviewed()" hidden></button>
         </div>
       </div>
       <div class="summary-line" id="list-summary"></div>
@@ -1030,17 +1034,25 @@ function filteredTxs() {
     if (filters.cat && filters.cat !== 'none' && t.category_id !== filters.cat) return false;
     if (filters.status === 'active' && t.status !== 'active') return false;
     if (filters.status === 'excluded' && t.status !== 'excluded') return false;
-    if (filters.status === 'review' && !needsCheck(t)) return false;
+    if (filters.status === 'review' && !needsCheck(t) && !reviewKeep.has(t.id)) return false;
     if (q && !(`${t.content} ${t.memo} ${t.account}`.toLowerCase().includes(q))) return false;
     return true;
   });
 }
 /* 要確認＝内容の確認が必要な明細（needs_review）と、メモが未確認の明細（memo_checked=false） */
 function needsCheck(t) { return t.needs_review || t.memo_checked === false; }
+/* 要確認で一度表示した明細は、確認済みになってもページを読み込み直すまで「✓ 確認済み」として残す
+   （間違えて保存しても、すぐ見つけて直せるように）。「確認済みを隠す」で先に消すこともできる */
+const reviewKeep = new Set();
+function hideReviewed() { reviewKeep.clear(); renderList(); }
 function renderList() {
   const list = filteredTxs();
   const reviewMode = filters.status === 'review';
   document.getElementById('review-help').hidden = !reviewMode;
+  if (reviewMode) for (const t of list) reviewKeep.add(t.id);
+  const nDone = reviewMode ? list.filter(t => !needsCheck(t)).length : 0;
+  document.getElementById('hide-reviewed').hidden = !nDone;
+  document.getElementById('hide-reviewed').textContent = `確認済みを隠す（${fmt(nDone)} 件）`;
   const act = list.filter(t => t.status === 'active');
   const inc = act.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0);
   const exp = act.filter(t => t.amount < 0).reduce((s, t) => s - t.amount, 0);
@@ -1066,6 +1078,8 @@ function renderList() {
     const state = [];
     if (t.status === 'excluded') state.push(`<span class="tag">${esc(Budget.EXCLUDE_REASONS[t.exclude_reason] || '対象外')}</span>`);
     if (t.needs_review) state.push(`<span class="tag amber" title="${esc(t.review_reason || '')}">要確認</span>`);
+    const reviewed = reviewMode && !needsCheck(t);
+    if (reviewed) state.push(`<span class="tag green">✓ 確認済み</span>`);
     if (t.memo_checked === false && !reviewMode) state.push(`<span class="tag">メモ未確認</span>`);
     if (t.settlement_id) state.push(`<span class="tag green">精算済</span>`);
     if (Budget.isFill(t)) state.push(`<span class="tag amber">補完</span>`);
@@ -1082,7 +1096,7 @@ function renderList() {
     } else if (t.memo_checked === false) {
       memoCell = `<td><span class="orig">提案：${esc(memoSuggestion(t).memo || 'なし')}</span></td>`;
     } else memoCell = `<td>${esc(t.memo)}</td>`;
-    return `<tr class="${t.status === 'excluded' ? 'excluded' : ''} ${t.needs_review ? 'review' : ''} clickable" data-id="${t.id}">
+    return `<tr class="${t.status === 'excluded' ? 'excluded' : ''} ${t.needs_review ? 'review' : ''} ${reviewed ? 'done' : ''} clickable" data-id="${t.id}">
       <td onclick="event.stopPropagation()"><input type="checkbox" data-id="${t.id}" ${selected.has(t.id) ? 'checked' : ''} onchange="toggleOne('${t.id}', this.checked)"></td>
       <td class="num" style="text-align:left">${esc((reviewMode ? t.date.slice(2) : t.date.slice(5)).replace(/-/g, '/'))}</td>
       <td class="content">${esc(t.content)}</td>
@@ -1176,7 +1190,8 @@ function openEditor(id) {
       </div>
       <label>カテゴリ${mark('category')}${catPicker('ed-cat', v.category_id, true)}</label>
       <label>メモ${mark('memo')}<input id="ed-memo" value="${esc(t && t.memo_checked === false && !v.memo ? (memoSuggestion(t).memo || '') : v.memo)}" ${t && t.memo_checked === false ? `placeholder="メモを入力"` : ''}>${t && t.memo_checked === false && memoSuggestion(t).memo && !v.memo ? '<span class="orig">これまでの傾向からの提案を入れてあります</span>' : ''}</label>
-      ${t && t.needs_review ? `<label class="check"><input type="checkbox" id="ed-review"> 要確認のまま残す（あとでもう一度見たいとき）</label>` : ''}
+      ${t && t.needs_review ? `<label class="check"><input type="checkbox" id="ed-review"> 要確認のまま残す（あとでもう一度見たいとき）</label>`
+        : t && reviewKeep.has(t.id) ? `<label class="check"><input type="checkbox" id="ed-review"> 要確認に戻す（さっきの確認を取り消して、もう一度見たいとき）</label>` : ''}
     </div>
     ${t && t.amount < 0 && !(catById.get(t.category_id) || {}).minor?.includes('立替') ? `
     <details class="ed-split"><summary>立替分を切り出す（みんなの分をまとめて払ったとき）</summary>
@@ -1263,6 +1278,7 @@ async function saveEditor() {
       if (v.status !== t.status) { patch.status = v.status; patch.exclude_reason = v.status === 'excluded' ? 'manual' : null; touched.push('status'); }
       // 要確認の明細は、保存したら確認済みにする（「要確認のまま残す」に印を付けたときだけ残す）
       if (t.needs_review && v.review !== true) { patch.needs_review = false; patch.review_reason = null; touched.push('review'); }
+      if (!t.needs_review && v.review === true) { patch.needs_review = true; patch.review_reason = '手で要確認に戻した'; touched.push('review'); }
       if (patch.memo !== undefined || (t.memo_checked === false && v.memo)) patch.memo_checked = true;
       const ef = [...new Set([...(t.edited_fields || []), ...touched])].sort();
       // 内容やメモを変えたら、カテゴリを手で決めていない明細はルールで付け直す（メモで決まるルールがあるため）
@@ -1570,7 +1586,10 @@ async function saveMemoRow(tr, value) {
     await saveMemos([{ t, memo }]);
   } catch (e) { tr.classList.remove('saving'); return; }
   tr.classList.remove('saving'); tr.classList.add('memo-done');
-  if (!t.needs_review) tr.classList.add('done');
+  if (!needsCheck(t)) {
+    tr.classList.add('done');
+    tr.lastElementChild.insertAdjacentHTML('afterbegin', '<span class="tag green">✓ 確認済み</span> ');
+  }
   tr.querySelector('.memo-cell').innerHTML = `${esc(memo)} <span class="ok">✓ 保存</span>`;
   const inputs = [...document.querySelectorAll('#tx-body tr[data-id]:not(.memo-done) .memo-in')];
   const next = inputs.find(i => tr.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING) || inputs[0];

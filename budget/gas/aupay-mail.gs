@@ -14,8 +14,11 @@
 const TOKEN = '__TOKEN__';
 const ENDPOINT = 'https://itvumfppblhirvbuynwt.supabase.co/rest/v1/rpc/budget_inbox_push';
 const API_KEY = 'sb_publishable_iOkh_MHaXukHHDHV8d8Shw__rwczL54';
-// au PAY の利用通知メールを探す条件（Gmail の検索と同じ書き方）
-const QUERY = '"au PAYのご利用内容をお知らせ"';
+// au PAY の利用通知メールを探す条件（Gmail の検索と同じ書き方）。
+// フィルタで「Service」ラベルに振り分けて受信トレイをスキップしていても見つかります（検索は受信トレイ以外も含むため）。
+// ラベルを変えたら、ここの label: も合わせて変えてください。ラベルで絞らないときは '' にします。
+const LABEL = 'Service';
+const QUERY = (LABEL ? 'label:' + LABEL + ' ' : '') + '"au PAYのご利用内容をお知らせ"';
 
 // どのくらいの間隔で送るか：'week'（週 1 回・月曜の朝）か 'day'（毎朝）。変えたら setup をもう一度実行する
 const SCHEDULE = 'week';
