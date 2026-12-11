@@ -17,8 +17,9 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="budget-core.js?v=3"></script>
-<script src="budget-charts.js?v=3"></script>
+<script src="budget-core.js?v=4"></script>
+<script src="budget-charts.js?v=4"></script>
+<script src="budget-records.js?v=4"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /* 色と文字はメモアプリと同じ */
@@ -216,6 +217,47 @@ tr.clickable { cursor: pointer; }
 .dash-sec:first-child { margin-top: 4px; }
 .dash-sec h2 { margin: 0; font-size: 18px; }
 .dash-sec .muted { font-size: 12px; }
+/* 給与明細・インフラ */
+.pay-top { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0 14px; }
+.pay-top label, .util-col label, .pay-memo { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text2); }
+.pay-top input, .pay-top select, .util-col input, .pay-memo input, .pay-item input, #pay-year { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
+.pay-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.pay-col h3, .util-col h3 { margin: 0 0 8px; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+.pay-item { display: grid; grid-template-columns: 1fr 120px 30px; gap: 6px; margin-bottom: 6px; }
+.pay-item input { min-width: 0; }
+.pay-item .pi-amt { text-align: right; font-family: var(--mono); }
+.pay-sub { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; font-size: 13px; color: var(--text2); }
+.pay-sub b { font-family: var(--mono); color: var(--text); }
+.pay-net { margin: 16px 0 12px; padding: 12px 16px; border-radius: 10px; background: var(--text); color: var(--surface); display: flex; justify-content: space-between; align-items: baseline; }
+.pay-net span { font-weight: 600; font-size: 14px; }
+.pay-net b { font-family: var(--mono); font-size: 24px; }
+.pay-memo { margin-bottom: 4px; }
+.pay-scroll { overflow-x: auto; }
+.pay-table { font-size: 13px; }
+.pay-table th, .pay-table td { white-space: nowrap; padding: 5px 10px; }
+.pay-table thead th { border-bottom: 1px solid var(--border); font-weight: 600; }
+.pay-table tbody th { text-align: left; font-weight: 400; color: var(--text2); position: sticky; left: 0; background: var(--surface); }
+.pay-table td.num { font-family: var(--mono); text-align: right; }
+.pay-table td:nth-child(2), .pay-table th:nth-child(2) { background: var(--soft); }
+.pay-table tr.pay-sec th { text-align: left; font-weight: 600; color: var(--text); padding-top: 12px; border-bottom: 1px solid var(--border); }
+.pay-table tr.pay-total td, .pay-table tr.pay-total th { font-weight: 600; color: var(--text); }
+.pay-table tr.pay-grand td, .pay-table tr.pay-grand th { font-weight: 700; color: var(--text); border-top: 2px solid var(--text); font-size: 14px; }
+.pay-memo-cell { color: var(--text2); white-space: normal !important; min-width: 80px; }
+.pay-pick { background: none; border: 0; padding: 2px 4px; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; border-radius: 4px; display: inline-flex; gap: 4px; align-items: center; }
+.pay-pick:hover { background: var(--soft); text-decoration: underline; }
+.util-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.util-col { display: flex; flex-direction: column; gap: 8px; }
+.util-col input { min-width: 0; }
+.util-col .u-usage, .util-col .u-amount { font-family: var(--mono); text-align: right; }
+.u-hint { font-size: 11px; margin: 0; }
+.card-head h2 .chart-key-box { margin-right: 6px; vertical-align: 1px; }
+.util-sub { font-size: 12px; color: var(--text2); margin-bottom: 4px; }
+.util-table tbody tr { cursor: pointer; }
+.util-table tbody tr:hover td { background: var(--soft); }
+.util-table td.num { font-family: var(--mono); }
+@media (max-width: 720px) {
+  .pay-cols, .util-cols, .util-pair { grid-template-columns: 1fr; }
+}
 .bal-layout { display: grid; grid-template-columns: minmax(200px, 240px) 1fr; gap: 14px; align-items: stretch; }
 .bal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 900px) { .bal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -287,6 +329,12 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 .menu button:hover { background: var(--soft); }
 .menu small { display: block; color: var(--text3); font-size: 11px; margin-top: 2px; }
 @media (max-width: 1320px) { #user-email { display: none; } }
+/* タブが1行に収まらない幅では、タブだけを2段目に並べる */
+@media (min-width: 721px) and (max-width: 1240px) {
+  header { flex-wrap: wrap; height: auto; padding: 6px 20px 0; gap: 4px 18px; }
+  header h1 { flex: 1; }
+  nav { order: 3; flex: 0 0 100%; padding-bottom: 6px; }
+}
 /* ── スマホ（幅 720px 以下） ──
    ヘッダーは「名前＋ボタン」の下にタブを横スクロールで並べる。明細（要確認）の表はカード状の行にする。
    編集画面は下から出るシート。入力欄は 16px にして、iPhone で入力時に画面が拡大されないようにする。 */
@@ -385,6 +433,8 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
       <button data-view="settle" onclick="showView('settle')">立替精算</button>
       <button data-view="import" onclick="showView('import')">取り込み</button>
       <button data-view="check" onclick="showView('check')">照合</button>
+      <button data-view="salary" onclick="showView('salary')">給与明細</button>
+      <button data-view="infra" onclick="showView('infra')">インフラ</button>
       <button data-view="master" onclick="showView('master')">カテゴリ・ルール</button>
     </nav>
     <div class="hdr-right">
@@ -548,6 +598,20 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
         </p>
       </div>
       <div class="card" id="check-body"></div>
+    </section>
+
+    <section class="view" id="view-salary">
+      <div class="card" id="pay-form"></div>
+      <div class="card">
+        <div class="card-head"><h2>給与明細の一覧</h2><span id="pay-year-wrap"></span>
+          <span class="muted">家計簿の本会計とは別の記録です。月の見出しを押すと、上の欄でその明細を直せます。</span></div>
+        <div id="pay-table"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-infra">
+      <div class="card" id="util-form"></div>
+      <div id="util-charts"></div>
     </section>
 
     <section class="view" id="view-master">
@@ -775,6 +839,8 @@ function renderAll() {
   if (view === 'import') { renderImportHistory(); renderAuPayBox(); }
   if (view === 'check') renderCheck();
   if (view === 'master') renderMaster();
+  if (view === 'salary') renderSalary();
+  if (view === 'infra') renderInfra();
 }
 
 /* ── ダッシュボード ──
@@ -1090,7 +1156,7 @@ window.addEventListener('resize', syncHeaderHeight);
 let resizeTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (view === 'dash') renderDash(); }, 150);
+  resizeTimer = setTimeout(() => { if (view === 'dash') renderDash(); if (view === 'infra' && utilities) renderUtilCharts(); }, 150);
 });
 // 端末の明るさ設定（ライト／ダーク）が変わったら色を取り直す
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (view === 'dash') renderDash(); });

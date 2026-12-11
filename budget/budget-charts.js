@@ -41,7 +41,7 @@
     const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
     const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step;
     const ticks = [];
-    for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Math.round(v));
+    for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Number.isInteger(step) ? Math.round(v) : Number(v.toFixed(6)));
     return { lo, hi, step, ticks };
   }
   function monthTick(m, i, all) {
@@ -136,7 +136,9 @@
     const { svg, plot } = frame(chartBox, opts.height || 240, { l: 52, r: 64, t: 12, b: 26 });
     const all = series.flatMap(s => s.values);
     const scale = niceScale(Math.min(0, ...all), Math.max(...all, 1));
-    const yOf = yAxis(svg, plot, scale);
+    // opts.fmt：値の書き方（既定は円）。opts.axisFmt：縦軸の目盛りの書き方
+    const fmtV = opts.fmt || yen;
+    const yOf = yAxis(svg, plot, scale, opts.axisFmt);
     const step = months.length > 1 ? plot.w / (months.length - 1) : 0;
     const xOf = i => plot.x + (months.length > 1 ? i * step : plot.w / 2);
     xAxis(svg, plot, months, xOf);
@@ -167,7 +169,7 @@
       const i = at(evt);
       cross.setAttribute('x1', xOf(i)); cross.setAttribute('x2', xOf(i)); cross.setAttribute('visibility', 'visible');
       series.forEach((s, k) => { dots[k].setAttribute('cx', xOf(i)); dots[k].setAttribute('cy', yOf(s.values[i])); dots[k].setAttribute('visibility', 'visible'); });
-      const rows = series.map(s => ({ value: yen(s.values[i]), label: s.name, color: s.color, line: true }));
+      const rows = series.map(s => ({ value: fmtV(s.values[i]), label: s.name, color: s.color, line: true }));
       showTip(evt, monthTick(months[i], 0, months), rows.concat(opts.extraRows ? opts.extraRows(i) : []));
     });
     hit.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); hideTip(); });
@@ -199,7 +201,7 @@
     }
     const share = (v, i) => totals[i] > 0 ? v / totals[i] * 100 : 0;
     const pctText = pctStr;
-    const totalRow = i => ({ value: yen(totals[i]), label: 'この月の支出合計' });
+    const totalRow = i => ({ value: yen(totals[i]), label: opts.totalLabel || 'この月の支出合計' });
     const GAP = 2;
     months.forEach((m, i) => {
       let acc = 0;
@@ -217,6 +219,7 @@
         ] : [
           { value: yen(x.v), label: x.g.name, color: x.g.color },
           totalRow(i),
+          ...(opts.extraRows ? opts.extraRows(i) : []),
         ]));
         p.addEventListener('pointerleave', hideTip);
         if (opts.onClick) { p.style.cursor = 'pointer'; p.addEventListener('click', () => opts.onClick(i)); }
