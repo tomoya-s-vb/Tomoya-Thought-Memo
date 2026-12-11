@@ -1062,6 +1062,86 @@
     return { at: base.at, baseDate, rows, total: rows.reduce((s, r) => s + r.current, 0) };
   }
 
+  /* ── 給与明細・インフラと本会計の突き合わせ ──
+     結果は記録ごとに { status, tx, diff }。status：'ok'（金額が一致）、'diff'（それらしい明細はあるが金額が違う）、
+     'wait'（まだ見つからないが、支払い・振込の時期が来ていない）、'none'（時期を過ぎても見つからない）。 */
+  const PAYROLL_ACCOUNT = '三菱UFJ銀行';
+  const ymOfDate = d => String(d).slice(0, 7);
+  function ymShift(ym, n) {
+    let y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) + n;
+    while (m > 12) { m -= 12; y++; }
+    while (m < 1) { m += 12; y--; }
+    return `${y}-${String(m).padStart(2, '0')}`;
+  }
+  function monthGap(a, b) { return (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7)); }
+  const lineSum = items => (items || []).reduce((s, x) => s + (Number(x.amount) || 0), 0);
+  function payslipNet(p) { return lineSum(p.earnings) - lineSum(p.deductions); }
+  const isBonusTx = t => /賞与|ボーナス/.test(`${t.content || ''} ${t.memo || ''}`);
+  function matchPayslips(payslips, transactions, catById, today = new Date()) {
+    const nowYm = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    const pool = transactions.filter(t => t.amount > 0 && t.account === PAYROLL_ACCOUNT && t.exclude_reason !== 'duplicate' && !isFill(t) &&
+      ((catById.get(t.category_id) || {}).minor === '給与' || /給料|給与|賞与/.test(t.content || '')));
+    const used = new Set(), out = new Map();
+    const list = payslips.slice().sort((a, b) => a.pay_month < b.pay_month ? -1 : a.pay_month > b.pay_month ? 1 : (a.kind === 'bonus' ? 1 : -1));
+    // 金額が一致するものを先に全部決めてから、残りを「違う」に当てる
+    for (const pass of ['exact', 'near']) {
+      for (const p of list) {
+        if (out.has(p.id)) continue;
+        const ym = ymOfDate(p.pay_month), net = payslipNet(p);
+        const cands = pool.filter(t => !used.has(t.id) && ymOfDate(t.date) === ym);
+        const same = cands.filter(t => isBonusTx(t) === (p.kind === 'bonus'));
+        const tx = pass === 'exact' ? cands.find(t => t.amount === net) : (same[0] || null);
+        if (tx) { used.add(tx.id); out.set(p.id, { status: tx.amount === net ? 'ok' : 'diff', tx, diff: tx.amount - net }); }
+      }
+    }
+    for (const p of list) if (!out.has(p.id)) out.set(p.id, { status: ymOfDate(p.pay_month) >= nowYm ? 'wait' : 'none', tx: null, diff: null });
+    return out;
+  }
+  // インフラ：本会計の「インフラ」の明細を、内容・メモから電力・ガス・水道に分ける。
+  // 支払いの月は、電力・水道は使った月と同じ、ガスは翌月（これまでの記録から）
+  const UTILITY_RULES = [
+    { kind: 'electricity', test: s => /TEPCO|HACHIDOR|電力|電気|でんき/i.test(s), lag: 0 },
+    { kind: 'gas', test: s => /ガス/.test(s), lag: 1 },
+    { kind: 'water', test: s => /水道/.test(s), lag: 0 },
+  ];
+  function utilityKindOf(t) {
+    const s = `${t.content || ''} ${t.memo || ''}`;
+    const r = UTILITY_RULES.find(x => x.test(s));
+    return r ? r.kind : null;
+  }
+  function matchUtilities(utilities, transactions, catById, today = new Date()) {
+    const nowYm = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    const pool = transactions.filter(t => t.amount < 0 && t.exclude_reason !== 'duplicate' && !isFill(t) && (catById.get(t.category_id) || {}).minor === 'インフラ')
+      .map(t => ({ t, kind: utilityKindOf(t) })).filter(x => x.kind);
+    const used = new Set(), out = new Map();
+    const list = utilities.filter(u => u.amount != null).slice().sort((a, b) => a.month < b.month ? -1 : 1);
+    for (const pass of ['exact', 'near']) {
+      for (const u of list) {
+        if (out.has(u.id)) continue;
+        const rule = UTILITY_RULES.find(r => r.kind === u.kind), ym = ymOfDate(u.month), payYm = ymShift(ym, rule.lag);
+        // 支払いの月を中心に、前後1か月まで探す（近い月を優先）
+        const cands = pool.filter(x => x.kind === u.kind && !used.has(x.t.id) && Math.abs(monthGap(payYm, ymOfDate(x.t.date))) <= 1)
+          .sort((a, b) => Math.abs(monthGap(payYm, ymOfDate(a.t.date))) - Math.abs(monthGap(payYm, ymOfDate(b.t.date))));
+        const hit = pass === 'exact' ? cands.find(x => -x.t.amount === u.amount) : cands.find(x => ymOfDate(x.t.date) === payYm);
+        if (hit) { used.add(hit.t.id); out.set(u.id, { status: -hit.t.amount === u.amount ? 'ok' : 'diff', tx: hit.t, diff: -hit.t.amount - u.amount }); }
+      }
+    }
+    for (const u of list) {
+      if (out.has(u.id)) continue;
+      const payYm = ymShift(ymOfDate(u.month), UTILITY_RULES.find(r => r.kind === u.kind).lag);
+      out.set(u.id, { status: payYm >= nowYm ? 'wait' : 'none', tx: null, diff: null });
+    }
+    // まだ入力していない月：その種類の最後の記録より後の支払い
+    const lastByKind = new Map();
+    for (const u of utilities) if (!lastByKind.has(u.kind) || u.month > lastByKind.get(u.kind)) lastByKind.set(u.kind, u.month);
+    const missing = pool.filter(x => !used.has(x.t.id)).map(x => {
+      const rule = UTILITY_RULES.find(r => r.kind === x.kind);
+      return { kind: x.kind, month: ymShift(ymOfDate(x.t.date), -rule.lag), tx: x.t };
+    }).filter(m => lastByKind.has(m.kind) && m.month > ymOfDate(lastByKind.get(m.kind)))
+      .sort((a, b) => a.month < b.month ? -1 : 1);
+    return { byId: out, missing };
+  }
+
   return {
     DEFAULT_CATEGORIES, DEFAULT_RULES, EXCLUDE_REASONS,
     parseAmount, parseDate, parseMonthlySheets, parseSummarySheet,
@@ -1073,5 +1153,6 @@
     tatekaeKind, tatekaeLists, suggestSettlements, settlementTotals,
     VIZ_GROUPS, vizGroupOf, monthRange, dashboardData,
     computeBalances, isoDateOf,
+    PAYROLL_ACCOUNT, payslipNet, matchPayslips, UTILITY_RULES, utilityKindOf, matchUtilities,
   };
 });

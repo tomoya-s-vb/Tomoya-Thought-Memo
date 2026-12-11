@@ -17,9 +17,9 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="budget-core.js?v=4"></script>
-<script src="budget-charts.js?v=4"></script>
-<script src="budget-records.js?v=4"></script>
+<script src="budget-core.js?v=5"></script>
+<script src="budget-charts.js?v=5"></script>
+<script src="budget-records.js?v=5"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /* 色と文字はメモアプリと同じ */
@@ -245,9 +245,37 @@ tr.clickable { cursor: pointer; }
 .pay-memo-cell { color: var(--text2); white-space: normal !important; min-width: 80px; }
 .pay-pick { background: none; border: 0; padding: 2px 4px; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; border-radius: 4px; display: inline-flex; gap: 4px; align-items: center; }
 .pay-pick:hover { background: var(--soft); text-decoration: underline; }
-.util-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
-.util-col { display: flex; flex-direction: column; gap: 8px; }
+/* 本会計と合わないもの */
+.badge.alert { background: var(--red); }
+.alert-card { border-color: var(--red); background: var(--redbg); }
+.alert-card.info { border-color: var(--border); background: var(--surface); }
+.alert-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 6px; }
+.alert-head + .alert-list + .alert-head { margin-top: 14px; }
+.alert-list { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.alert-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.alert-list li button { margin-left: auto; padding: 3px 12px; }
+.alert-more summary { cursor: pointer; font-size: 12.5px; color: var(--text2); padding: 6px 0; border-top: 1px solid var(--border); }
+.alert-head + .alert-list + .alert-more + .alert-head { margin-top: 14px; }
+.chk { font-size: 12.5px; }
+.chk.ok { color: var(--green); }
+.chk.bad { color: var(--red); font-weight: 700; }
+.chk.wait { color: var(--text2); }
+.card.needs-fix { border-color: var(--red); box-shadow: inset 3px 0 0 var(--red); }
+.pay-check { margin: -4px 0 12px; min-height: 1em; }
+.pay-tools { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pay-tools select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
+.util-tabs { display: inline-flex; align-self: flex-end; gap: 2px; padding: 3px; border-radius: 8px; background: var(--soft); }
+.util-tab { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border: 0; border-radius: 6px; background: none; color: var(--text2); font: inherit; font-size: 13px; cursor: pointer; }
+.util-tab[aria-selected="true"] { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.util-tab .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.util-tab .dot.bad { background: var(--red); }
+.util-col[hidden] { display: none; }
+.util-fields { display: grid; grid-template-columns: 160px 160px 1fr; gap: 12px; }
+.util-col { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
 .util-col input { min-width: 0; }
+.u-ledger { margin: 0; font-size: 12.5px; display: flex; align-items: center; gap: 10px; color: var(--text2); }
+.u-ledger button { padding: 3px 10px; }
+.bad-cell { color: var(--red); }
 .util-col .u-usage, .util-col .u-amount { font-family: var(--mono); text-align: right; }
 .u-hint { font-size: 11px; margin: 0; }
 .card-head h2 .chart-key-box { margin-right: 6px; vertical-align: 1px; }
@@ -256,7 +284,8 @@ tr.clickable { cursor: pointer; }
 .util-table tbody tr:hover td { background: var(--soft); }
 .util-table td.num { font-family: var(--mono); }
 @media (max-width: 720px) {
-  .pay-cols, .util-cols, .util-pair { grid-template-columns: 1fr; }
+  .pay-cols, .util-fields { grid-template-columns: 1fr; }
+  .util-tabs { align-self: auto; }
 }
 .bal-layout { display: grid; grid-template-columns: minmax(200px, 240px) 1fr; gap: 14px; align-items: stretch; }
 .bal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -601,15 +630,17 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
     </section>
 
     <section class="view" id="view-salary">
+      <div class="card alert-card" id="pay-alert" hidden></div>
       <div class="card" id="pay-form"></div>
       <div class="card">
-        <div class="card-head"><h2>給与明細の一覧</h2><span id="pay-year-wrap"></span>
-          <span class="muted">家計簿の本会計とは別の記録です。月の見出しを押すと、上の欄でその明細を直せます。</span></div>
-        <div id="pay-table"></div>
+        <div class="card-head"><h2>給与明細の一覧</h2><span class="pay-tools" id="pay-tools"></span>
+          <span class="muted">家計簿の本会計とは別の記録です。差引支給額は三菱UFJへの振込と突き合わせ、合わない明細に「!」を付けます。棒を押すと上の欄で直せます。</span></div>
+        <div id="pay-chart"></div>
       </div>
     </section>
 
     <section class="view" id="view-infra">
+      <div class="card alert-card" id="util-alert" hidden></div>
       <div class="card" id="util-form"></div>
       <div id="util-charts"></div>
     </section>
@@ -698,6 +729,8 @@ async function enterApp(user) {
     showView(txs.length ? 'dash' : 'import');
     // それより前の明細と、au PAY の受け口は、画面を出してから裏で読む・処理する
     ensureFullData().catch(e => toast('古い明細を読み込めませんでした: ' + (e.message || e)));
+    // 給与明細・インフラも裏で読み、本会計と合わないものがあればタブに件数を出す
+    loadRecords().catch(() => {});
     processInbox();
     if (txs.length && (defaultsAdded.rules || defaultsAdded.categories)) {
       const n = await rerunRules(true);
@@ -841,6 +874,7 @@ function renderAll() {
   if (view === 'master') renderMaster();
   if (view === 'salary') renderSalary();
   if (view === 'infra') renderInfra();
+  updateRecordBadges(); // 本会計が変わると、給与明細・インフラとの突き合わせも変わる
 }
 
 /* ── ダッシュボード ──
@@ -1156,7 +1190,7 @@ window.addEventListener('resize', syncHeaderHeight);
 let resizeTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (view === 'dash') renderDash(); if (view === 'infra' && utilities) renderUtilCharts(); }, 150);
+  resizeTimer = setTimeout(() => { if (view === 'dash') renderDash(); if (view === 'infra' && utilities && fullLoaded) renderUtilCharts(utilMatches()); if (view === 'salary' && payslips && fullLoaded) renderPayChart(payMatches()); }, 150);
 });
 // 端末の明るさ設定（ライト／ダーク）が変わったら色を取り直す
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (view === 'dash') renderDash(); });

@@ -112,11 +112,11 @@
     }
     return v => plot.y + plot.h - (v - scale.lo) / (scale.hi - scale.lo) * plot.h;
   }
-  function xAxis(svg, plot, months, xOf) {
+  function xAxis(svg, plot, months, xOf, labelOf) {
     const every = tickEvery(months.length, plot.w);
     months.forEach((m, i) => {
       if (i % every !== 0 && i !== months.length - 1) return;
-      text(svg, xOf(i), plot.y + plot.h + 16, monthTick(m, i, months), { 'text-anchor': 'middle' });
+      text(svg, xOf(i), plot.y + plot.h + 16, labelOf ? labelOf(i) : monthTick(m, i, months), { 'text-anchor': 'middle' });
     });
   }
   /* 上の角だけ丸めた棒（下は基準線で四角） */
@@ -194,7 +194,10 @@
     const band = plot.w / months.length;
     const bw = Math.min(24, band * 0.62);
     const xOf = i => plot.x + band * i + band / 2;
-    xAxis(svg, plot, months, xOf);
+    // opts.labels：月の代わりに出す見出し（給与と賞与が同じ月にあるときなど）。opts.titles：ツールチップの見出し
+    const labelOf = opts.labels ? i => opts.labels[i] : null;
+    const titleOf = (m, i) => opts.titles ? opts.titles[i] : monthTick(m, 0, months);
+    xAxis(svg, plot, months, xOf, labelOf);
     if (opts.focus != null && opts.focus >= 0) {
       const bg = el('rect', { x: plot.x + band * opts.focus, y: plot.y, width: band, height: plot.h, fill: css('--soft') });
       svg.insertBefore(bg, svg.firstChild);
@@ -213,7 +216,7 @@
         const top = k === segs.length - 1;
         const h = Math.max(0, (y0 - y1) - (k > 0 ? GAP : 0));
         const p = el('path', { d: barPath(xOf(i) - bw / 2, y1, bw, h, 4, top), fill: x.g.color, class: 'chart-mark' }, svg);
-        p.addEventListener('pointermove', evt => showTip(evt, monthTick(m, 0, months), pct ? [
+        p.addEventListener('pointermove', evt => showTip(evt, titleOf(m, i), pct ? [
           { value: pctText(share(x.v, i)), label: x.g.name + '（' + yen(x.v) + '）', color: x.g.color },
           totalRow(i),
         ] : [
@@ -230,9 +233,17 @@
         svg.insertBefore(hitR, svg.children[1] || null);
         hitR.style.cursor = 'pointer';
         hitR.addEventListener('click', () => opts.onClick(i));
-        hitR.addEventListener('pointermove', evt => showTip(evt, monthTick(m, 0, months), [totalRow(i)]));
+        hitR.addEventListener('pointermove', evt => showTip(evt, titleOf(m, i), [totalRow(i), ...(opts.extraRows ? opts.extraRows(i) : [])]));
         hitR.addEventListener('pointerleave', hideTip);
       }
+    });
+    // opts.marks(i)：棒の上に出す印（{ text, color }。金額が合わないときの「!」など）
+    if (opts.marks) months.forEach((m, i) => {
+      const mk = opts.marks(i);
+      if (!mk) return;
+      const y = (pct ? yOf(100) : yOf(totals[i])) - 8;
+      el('circle', { cx: xOf(i), cy: y - 4, r: 8, fill: mk.color }, svg);
+      text(svg, xOf(i), y, mk.text, { 'text-anchor': 'middle', fill: css('--surface'), 'font-weight': 700 });
     });
     // 割合のときは、凡例に注目する月の割合を添える
     const f = opts.focus;
@@ -395,6 +406,61 @@
     });
   }
 
+  /* ── 棒（左の縦軸）と折れ線（右の縦軸）を1つにまとめたグラフ ──
+     opts: { months, bars:{name, color, values, fmt, axisFmt}, line:{name, color, values, fmt, axisFmt}, marks(i), extraRows(i), onClick(i) }
+     棒と線の値は別の目盛り。どちらの軸がどちらかは、軸の見出しと凡例の色で示す */
+  function comboChart(container, opts) {
+    const { months, bars, line } = opts;
+    container.replaceChildren();
+    const chartBox = document.createElement('div'); container.appendChild(chartBox);
+    const { svg, plot } = frame(chartBox, opts.height || 260, { l: 56, r: 56, t: 22, b: 26 });
+    const bVals = bars.values.map(v => v == null ? 0 : v), lVals = line.values;
+    const sb = niceScale(0, Math.max(...bVals, 1)), sl = niceScale(0, Math.max(...lVals.filter(v => v != null), 1));
+    // 2つの目盛りの本数をそろえて、横の目盛り線を共有する
+    const n = Math.max(sb.ticks.length, sl.ticks.length) - 1;
+    sb.hi = sb.lo + sb.step * n; sl.hi = sl.lo + sl.step * n;
+    sb.ticks = Array.from({ length: n + 1 }, (_, k) => sb.lo + sb.step * k);
+    sl.ticks = Array.from({ length: n + 1 }, (_, k) => Number((sl.lo + sl.step * k).toFixed(6)));
+    const yB = yAxis(svg, plot, sb, bars.axisFmt);
+    const yL = v => plot.y + plot.h - (v - sl.lo) / (sl.hi - sl.lo) * plot.h;
+    for (const v of sl.ticks) text(svg, plot.x + plot.w + 6, yL(v) + 4, line.axisFmt ? line.axisFmt(v) : String(v), { class: 'chart-num', fill: line.color });
+    text(svg, plot.x - 6, plot.y - 10, bars.name, { 'text-anchor': 'end', fill: css('--text2') });
+    text(svg, plot.x + plot.w + 6, plot.y - 10, line.name, { fill: css('--text2') });
+    const band = plot.w / months.length;
+    const bw = Math.min(24, band * 0.62);
+    const xOf = i => plot.x + band * i + band / 2;
+    xAxis(svg, plot, months, xOf);
+    bVals.forEach((v, i) => {
+      if (!v) return;
+      const y = yB(v), y0 = yB(0);
+      el('path', { d: barPath(xOf(i) - bw / 2, y, bw, y0 - y, 4, true), fill: bars.color, class: 'chart-mark' }, svg);
+    });
+    // 線：値のない月で途切れさせる。点も打つ（1つだけの月も見えるように）
+    let d = '', pen = false;
+    lVals.forEach((v, i) => { if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${xOf(i)},${yL(v)}`; pen = true; });
+    el('path', { d, fill: 'none', stroke: css('--surface'), 'stroke-width': 5, 'stroke-linejoin': 'round' }, svg);
+    el('path', { d, fill: 'none', stroke: line.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+    lVals.forEach((v, i) => { if (v != null) el('circle', { cx: xOf(i), cy: yL(v), r: 3, fill: line.color, stroke: css('--surface'), 'stroke-width': 1.5 }, svg); });
+    if (opts.marks) bVals.forEach((v, i) => {
+      const mk = opts.marks(i);
+      if (!mk) return;
+      const y = Math.min(yB(v), lVals[i] != null ? yL(lVals[i]) : Infinity) - 14;
+      el('circle', { cx: xOf(i), cy: y - 4, r: 8, fill: mk.color }, svg);
+      text(svg, xOf(i), y, mk.text, { 'text-anchor': 'middle', fill: css('--surface'), 'font-weight': 700 });
+    });
+    months.forEach((m, i) => {
+      const hitR = el('rect', { x: plot.x + band * i, y: plot.y, width: band, height: plot.h, fill: 'transparent' }, svg);
+      hitR.addEventListener('pointermove', evt => showTip(evt, monthTick(m, 0, months), [
+        ...(bars.values[i] != null ? [{ value: (bars.fmt || yen)(bars.values[i]), label: bars.name, color: bars.color }] : []),
+        ...(lVals[i] != null ? [{ value: line.fmt ? line.fmt(lVals[i]) : String(lVals[i]), label: line.name, color: line.color, line: true }] : []),
+        ...(opts.extraRows ? opts.extraRows(i) : []),
+      ]));
+      hitR.addEventListener('pointerleave', hideTip);
+      if (opts.onClick) { hitR.style.cursor = 'pointer'; hitR.addEventListener('click', () => opts.onClick(i)); }
+    });
+    legend(container, [{ name: bars.name + '（左の目盛り）', color: bars.color, kind: 'box' }, { name: line.name + '（右の目盛り）', color: line.color, kind: 'line' }], 'box');
+  }
+
   /* ── ドーナツ（1か月の内訳） ──
      opts: { items:[{name, value, color}], title, size }
      右（狭い画面では下）に、名前・金額・割合の一覧を添える */
@@ -454,5 +520,5 @@
     if (focus != null && focus >= 0) el('circle', { cx: xOf(focus), cy: yOf(values[focus]), r: 4, fill: css('--s1'), stroke: css('--surface'), 'stroke-width': 2 }, svg);
   }
 
-  root.BudgetCharts = { lineChart, flowChart, stackedColumns, hBars, columns, donut, sparkline, hideTip, yen, pctStr, monthTick };
+  root.BudgetCharts = { comboChart, lineChart, flowChart, stackedColumns, hBars, columns, donut, sparkline, hideTip, yen, pctStr, monthTick };
 })(window);
