@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>学習の報告</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="学習の報告">
+<meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141412" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest-quick.json">
+<link rel="apple-touch-icon" href="icon-quick-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-quick-192.png">
+<link rel="preconnect" href="https://itvumfppblhirvbuynwt.supabase.co">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<!-- 文字の読み込みを待たずに入力画面を出す（クイックメモと同じやり方） -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<script src="study-core.js?v=1"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #f5f4f0; --surface: #faf9f7; --border: #e2e0d8;
+  --text: #1a1916; --text2: #6b6860; --text3: #a9a79f; --soft: #e8e6df;
+  --green: #2d6a4f; --red: #9b2c2c;
+  --mono: 'BIZ UDGothic', monospace; --sans: 'BIZ UDPGothic', sans-serif;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --c-morning: var(--s2); --c-done: var(--s1); --c-none: #ebe9e2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141412; --surface: #1c1b18; --border: #2e2c28;
+    --text: #f0ede6; --text2: #8a877e; --text3: #4a4844; --soft: #252320;
+    --green: #4ade80; --red: #f87171;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --c-none: #26251f;
+  }
+}
+html { -webkit-tap-highlight-color: transparent; }
+html, body { min-height: 100%; font-family: var(--sans), 'Hiragino Sans', 'Yu Gothic', sans-serif; background: var(--bg); color: var(--text); }
+button, input, select, textarea { font-family: inherit; color: var(--text); }
+button { cursor: pointer; }
+
+#login-screen { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+#login-screen.hide { display: none; }
+#login-box { width: 100%; max-width: 300px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 28px 26px; }
+#login-box h1 { font-size: 16px; font-weight: 500; margin-bottom: 4px; }
+#login-box p { font-size: 12px; color: var(--text3); margin-bottom: 20px; font-family: var(--mono); }
+#login-box input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 16px; outline: none; margin-bottom: 10px; }
+#login-box input:focus { border-color: var(--text2); }
+#login-box button { width: 100%; padding: 10px; border: none; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; margin-top: 4px; }
+#login-err { font-size: 12px; color: var(--red); margin-top: 10px; font-family: var(--mono); min-height: 16px; }
+
+#app { display: none; flex-direction: column; min-height: 100vh; min-height: 100dvh; max-width: 560px; margin: 0 auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#app.show { display: flex; }
+#q-head { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 12px 18px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#q-head h1 { font-size: 14px; font-weight: 500; }
+#q-week { font-family: var(--mono); font-size: 11px; color: var(--text2); margin-left: auto; white-space: nowrap; }
+#q-save { padding: 8px 18px; border: none; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; flex-shrink: 0; }
+#q-save:disabled { opacity: .4; cursor: default; }
+#q-form { padding: 14px 18px 8px; display: flex; flex-direction: column; gap: 16px; }
+
+.lbl { font-family: var(--mono); font-size: 10px; color: var(--text3); letter-spacing: .05em; margin-bottom: 6px; display: block; }
+.field input, .field textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 16px; outline: none; }
+.field input:focus, .field textarea:focus { border-color: var(--text2); }
+.field input::placeholder, .field textarea::placeholder { color: var(--text3); }
+.field textarea { min-height: 120px; resize: vertical; line-height: 1.7; }
+
+/* 項目：大きめのボタンを2列で */
+#item-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.it { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 11px 12px; font-size: 14px; text-align: left; min-width: 0; }
+.it span.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.it .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.it .st { font-family: var(--mono); font-size: 11px; color: var(--text3); flex: none; }
+.it .st.ok { color: var(--green); }
+.it.on { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.it.plan { background: color-mix(in srgb, var(--c-morning) 10%, var(--surface)); }
+
+/* 量：いちばん大きく */
+#amount-wrap { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 0 12px; }
+#amount-wrap:focus-within { border-color: var(--text2); }
+#q-amount { flex: 1; min-width: 0; border: none; background: none; outline: none; font-family: var(--mono); font-size: 30px; text-align: right; padding: 8px 8px 8px 0; }
+#q-amount::placeholder { color: var(--text3); font-size: 15px; font-family: var(--sans); }
+#q-unit { font-size: 16px; color: var(--text2); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { border: 1px solid var(--border); background: var(--surface); border-radius: 100px; padding: 7px 12px; font-size: 13px; color: var(--text2); white-space: nowrap; }
+.chip.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.row2 > * { min-width: 0; }
+.inl { display: flex; gap: 6px; align-items: center; }
+.inl input { flex: 1; min-width: 0; }
+#m-hint { font-size: 12px; color: var(--text2); min-height: 18px; margin-top: 6px; }
+.tag { display: inline-block; font-family: var(--mono); font-size: 10.5px; padding: 1px 7px; border-radius: 100px; background: color-mix(in srgb, var(--c-morning) 18%, transparent); color: var(--text); white-space: nowrap; }
+
+#q-foot { padding: 0 18px; }
+#q-status { font-size: 12px; font-family: var(--mono); color: var(--text3); min-height: 18px; }
+#q-status.ok { color: var(--green); }
+#q-status.err { color: var(--red); }
+
+/* 今週と今日の記録 */
+#recent { padding: 6px 18px calc(24px + env(safe-area-inset-bottom)); }
+#recent h2 { font-family: var(--mono); font-size: 10px; color: var(--text3); letter-spacing: .05em; font-weight: 400; margin: 12px 0 6px; }
+#week-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+#week-row div { height: 26px; border-radius: 6px; background: var(--c-none); font-family: var(--mono); font-size: 10.5px; color: var(--text3); display: flex; align-items: center; justify-content: center; }
+#week-row div.done { background: var(--c-done); color: #fff; }
+#week-row div.morning { background: var(--c-morning); color: #fff; }
+#week-row div.future { background: none; border: 1px dashed var(--border); }
+#week-row div.today { outline: 2px solid var(--text); outline-offset: 1px; }
+.r-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.r-time { font-family: var(--mono); font-size: 11px; color: var(--text3); width: 38px; flex-shrink: 0; }
+.r-main { flex: 1; min-width: 0; }
+.r-main div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r-note { font-size: 11.5px; color: var(--text2); }
+.r-amt { font-family: var(--mono); white-space: nowrap; }
+.r-del { border: none; background: none; color: var(--text3); font-size: 15px; padding: 4px 6px; }
+.r-empty { font-size: 12px; color: var(--text3); font-family: var(--mono); padding: 8px 0; }
+#open-app { display: inline-block; margin-top: 14px; font-size: 12px; color: var(--text2); font-family: var(--mono); }
+</style>
+</head>
+<body>
+
+<div id="login-screen" class="hide">
+  <div id="login-box">
+    <h1>学習の報告</h1>
+    <p>Tomoya Study と同じアカウントでログイン</p>
+    <input id="login-email" type="email" placeholder="メールアドレス" autocomplete="username">
+    <input id="login-pass" type="password" placeholder="パスワード" autocomplete="current-password">
+    <button onclick="doLogin()">ログイン</button>
+    <div id="login-err"></div>
+  </div>
+</div>
+
+<div id="app">
+  <div id="q-head">
+    <h1>✎ 学習の報告</h1>
+    <span id="q-week"></span>
+    <button id="q-save" onclick="saveEntry()">記録</button>
+  </div>
+  <div id="q-form">
+    <div class="field">
+      <span class="lbl">項目</span>
+      <div id="item-grid"></div>
+    </div>
+    <div class="field">
+      <span class="lbl">量</span>
+      <div id="amount-wrap"><input id="q-amount" type="number" inputmode="decimal" min="0" step="any" placeholder="空でも記録できます"><span id="q-unit"></span></div>
+      <div class="chips" id="amount-chips"></div>
+    </div>
+    <div class="field">
+      <div class="row2">
+        <div><span class="lbl">やった日</span>
+          <div class="chips" id="day-chips" style="margin-top:0"></div>
+        </div>
+        <div><span class="lbl">始めた時刻</span>
+          <div class="inl"><input id="q-time" type="time"><button type="button" class="chip" onclick="setNow()">今</button></div>
+        </div>
+      </div>
+      <input id="q-day" type="date" style="margin-top:8px;display:none">
+      <div id="m-hint"></div>
+    </div>
+    <div class="field">
+      <span class="lbl" id="note-lbl">成果（書いた英文・わかったこと）</span>
+      <textarea id="q-note"></textarea>
+    </div>
+  </div>
+  <div id="q-foot"><div id="q-status"></div></div>
+  <div id="recent">
+    <h2>今週</h2>
+    <div id="week-row"></div>
+    <h2>今日の記録</h2>
+    <div id="recent-list"><div class="r-empty">読み込み中…</div></div>
+    <a id="open-app" href="./index.html">Tomoya Study を開く →</a>
+  </div>
+</div>
+
+<script>
+/* 起動を速くするため、前回のログイン情報が端末にあれば、Supabase の読み込みを待たずに入力画面を出す
+   （クイックメモ・家計簿のクイック入力と同じ）。本当のログイン確認はあとで行う。 */
+(function showAppEarly() {
+  try {
+    if (localStorage.getItem('sb-itvumfppblhirvbuynwt-auth-token')) {
+      document.getElementById('app').classList.add('show');
+      return;
+    }
+  } catch (e) {}
+  document.getElementById('login-screen').classList.remove('hide');
+})();
+</script>
+
+<script>
+/* Tomoya Study の報告専用ページ。項目を選んで量・時刻・成果を入れ「記録」すると、study_logs が1件増える。
+   項目と設定は端末に覚えておき、起動直後から選べるようにする。 */
+const SUPABASE_URL = 'https://itvumfppblhirvbuynwt.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_iOkh_MHaXukHHDHV8d8Shw__rwczL54';
+const CACHE_KEY = 'studyQuickCache';
+const S = window.Study;
+let sb = null, uid = null;
+
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+const $ = id => document.getElementById(id);
+const isTouch = () => matchMedia('(pointer: coarse)').matches;
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+/* 端末に覚えておくもの：items（学習項目）・settings（朝の締め時刻など）・last（前回の項目） */
+let cache = { items: [], settings: {}, last: null };
+try { Object.assign(cache, JSON.parse(lsGet(CACHE_KEY) || '{}')); } catch (e) {}
+let logs = [];          // 今週の報告
+let loaded = false;
+const state = { itemId: null, picked: false, day: S.isoDay() };
+function settings() { return { ...S.DEFAULT_SETTINGS, ...(cache.settings || {}) }; }
+function items() { return (cache.items || []).filter(i => !i.archived); }
+function itemById(id) { return (cache.items || []).find(i => i.id === id); }
+
+/* ── 項目 ── */
+function todaysPlan() {
+  const p = cache.settings && cache.settings.plan;
+  return p && p.day === S.isoDay() ? p.items || [] : [];
+}
+function defaultItem() {
+  const days = S.buildDays(logs, cache.items || [], settings());
+  const d = days.get(S.isoDay());
+  // 今朝のメニューでまだのもの → 前回の項目 → 先頭
+  const notDone = todaysPlan().find(id => itemById(id) && !(d && d.items.get(id) && d.items.get(id).done));
+  if (notDone) return notDone;
+  if (cache.last && itemById(cache.last) && !itemById(cache.last).archived) return cache.last;
+  return items()[0] ? items()[0].id : null;
+}
+function renderItems() {
+  const grid = $('item-grid');
+  const list = items();
+  if (!list.length) { grid.innerHTML = '<div class="r-empty">' + (loaded ? '学習項目がありません。Tomoya Study の「項目・設定」で足してください。' : '読み込み中…') + '</div>'; return; }
+  if (!state.itemId || !itemById(state.itemId)) state.itemId = defaultItem();
+  const days = S.buildDays(logs, cache.items, settings());
+  const d = days.get(S.isoDay());
+  const plan = todaysPlan();
+  grid.innerHTML = list.map(it => {
+    const e = d && d.items.get(it.id);
+    const st = e ? (e.hasAmount ? S.fmtNum(e.amount) + esc(it.unit) : '済') : '';
+    return `<button type="button" class="it${it.id === state.itemId ? ' on' : ''}${plan.includes(it.id) ? ' plan' : ''}" data-id="${it.id}">
+      <span class="dot" style="background:var(--${esc(it.color || 's1')})"></span><span class="n">${esc(it.name)}</span><span class="st${e && e.done ? ' ok' : ''}">${st}</span></button>`;
+  }).join('');
+  grid.querySelectorAll('.it').forEach(b => b.addEventListener('click', () => pickItem(b.dataset.id)));
+  renderItemDetail();
+}
+function pickItem(id) {
+  state.itemId = id; state.picked = true;
+  document.querySelectorAll('.it').forEach(b => b.classList.toggle('on', b.dataset.id === id));
+  renderItemDetail();
+}
+function renderItemDetail() {
+  const it = itemById(state.itemId);
+  if (!it) return;
+  $('q-unit').textContent = it.unit || '';
+  $('q-note').placeholder = it.note_hint || 'やったこと・わかったこと';
+  const q = [];
+  if (it.minimum != null) q.push(['最低', Number(it.minimum)]);
+  if (it.target != null && Number(it.target) !== Number(it.minimum)) q.push(['目標', Number(it.target)]);
+  const box = $('amount-chips');
+  box.innerHTML = q.map(([k, v]) => `<button type="button" class="chip" data-set="${v}">${k} ${S.fmtNum(v)}${esc(it.unit || '')}</button>`).join('')
+    + '<button type="button" class="chip" data-add="1">＋1</button><button type="button" class="chip" data-add="5">＋5</button>';
+  box.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => { $('q-amount').value = b.dataset.set; }));
+  box.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => { $('q-amount').value = (Number($('q-amount').value) || 0) + Number(b.dataset.add); }));
+}
+
+/* ── 日付と時刻 ── */
+function renderDays() {
+  const t = S.isoDay(), y = S.addDays(t, -1);
+  const other = state.day !== t && state.day !== y;
+  $('day-chips').innerHTML = [['今日', t], ['昨日', y]].map(([k, v]) => `<button type="button" class="chip${state.day === v ? ' on' : ''}" data-day="${v}">${k}</button>`).join('')
+    + `<button type="button" class="chip${other ? ' on' : ''}" data-day="other">${other ? state.day.slice(5).replace('-', '/') : 'ほか'}</button>`;
+  $('day-chips').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.day === 'other') { const el = $('q-day'); el.style.display = 'block'; el.value = state.day; el.max = t; if (el.showPicker) try { el.showPicker(); } catch (e) {} return; }
+    state.day = b.dataset.day; $('q-day').style.display = 'none'; renderDays();
+  }));
+}
+$('q-day').addEventListener('change', e => { if (e.target.value) { state.day = e.target.value; renderDays(); } });
+function setNow() { $('q-time').value = S.hhmm(); state.day = S.isoDay(); renderDays(); updateHint(); }
+function updateHint() {
+  const t = $('q-time').value, c = settings().morningCutoff;
+  $('m-hint').innerHTML = !t ? '時刻が空だと、朝の部には数えません'
+    : S.isMorning(t, c) ? `<span class="tag">朝の部</span> ${esc(c)} より前に始めた報告です` : `${esc(c)} 以降に始めた報告です`;
+}
+$('q-time').addEventListener('input', updateHint);
+
+/* ── 今週と今日の記録 ── */
+function renderRecent() {
+  const t = S.isoDay(), st = settings();
+  const days = S.buildDays(logs, cache.items || [], st);
+  const w = S.weekSummary(days, S.weekStart(t), st.weeklyGoal, t);
+  $('q-week').textContent = loaded ? `今週 ${w.done}/${w.goal}日` : '';
+  $('week-row').innerHTML = w.days.map(x => {
+    const cls = x.future ? 'future' : x.morning ? 'morning' : x.done ? 'done' : '';
+    return `<div class="${cls}${x.today ? ' today' : ''}">${['日', '月', '火', '水', '木', '金', '土'][S.parseDay(x.day).getDay()]}</div>`;
+  }).join('');
+  const list = $('recent-list');
+  if (!loaded) return;
+  const mine = logs.filter(l => l.day === t).slice().reverse();
+  if (!mine.length) { list.innerHTML = '<div class="r-empty">まだありません</div>'; return; }
+  list.innerHTML = mine.map(l => {
+    const it = itemById(l.item_id) || { name: '?', unit: '' };
+    return `<div class="r-row"><span class="r-time">${esc(l.start_time ? String(l.start_time).slice(0, 5) : '--:--')}</span>
+      <div class="r-main"><div>${esc(it.name)}${S.isMorning(l.start_time, st.morningCutoff) ? ' <span class="tag">朝</span>' : ''}</div>${l.note ? `<div class="r-note">${esc(l.note.split('\n')[0])}</div>` : ''}</div>
+      <span class="r-amt">${l.amount != null ? esc(S.fmtNum(Number(l.amount)) + it.unit) : ''}</span>
+      <button class="r-del" data-id="${l.id}" aria-label="消す">×</button></div>`;
+  }).join('');
+  list.querySelectorAll('.r-del').forEach(b => b.addEventListener('click', () => delEntry(b.dataset.id)));
+}
+
+/* ── 保存 ── */
+function status(msg, cls) { const el = $('q-status'); el.textContent = msg; el.className = cls || ''; }
+async function saveEntry() {
+  if (!sb || !uid) { status('ログインを確認しています…'); return; }
+  const it = itemById(state.itemId);
+  if (!it) { status('項目を選んでください', 'err'); return; }
+  const raw = $('q-amount').value.trim();
+  if (raw !== '' && !(Number(raw) >= 0)) { status('量は0以上の数で入れてください', 'err'); return; }
+  const row = { user_id: uid, item_id: it.id, day: state.day, start_time: $('q-time').value || null, amount: raw === '' ? null : Number(raw), note: $('q-note').value.replace(/\s+$/, '') };
+  const st = settings();
+  const before = S.buildDays(logs, cache.items, st);
+  const wasAchieved = S.weekSummary(before, S.weekStart(row.day), st.weeklyGoal).achieved;
+  $('q-save').disabled = true;
+  const { data, error } = await sb.from('study_logs').insert(row).select().single();
+  $('q-save').disabled = false;
+  if (error) { status('保存できませんでした: ' + error.message, 'err'); return; }
+  if (row.day >= S.weekStart(S.isoDay())) logs.push(data);
+  cache.last = it.id; lsSet(CACHE_KEY, JSON.stringify(cache));
+  $('q-amount').value = ''; $('q-note').value = '';
+  const after = S.buildDays(logs, cache.items, st);
+  const morning = S.isMorning(row.start_time, st.morningCutoff);
+  let msg = `${it.name} を記録しました` + (morning ? '（朝の部）' : '');
+  if (!wasAchieved && S.weekSummary(after, S.weekStart(row.day), st.weeklyGoal).achieved) msg = `記録しました。今週の目標（${st.weeklyGoal}日）を達成です`;
+  status(msg, 'ok');
+  // 次の報告に備えて：今朝のメニューの次の項目へ
+  state.picked = false; state.itemId = defaultItem();
+  renderItems(); renderRecent();
+}
+async function delEntry(id) {
+  if (!confirm('この記録を消しますか？')) return;
+  const { error } = await sb.from('study_logs').delete().eq('id', id);
+  if (error) { status('消せませんでした: ' + error.message, 'err'); return; }
+  logs = logs.filter(l => l.id !== id);
+  status('消しました'); renderItems(); renderRecent();
+}
+
+/* ── 読み込み ── */
+async function loadData() {
+  const ws = S.weekStart(S.isoDay());
+  const [its, st, lg] = await Promise.all([
+    sb.from('study_items').select('id,name,unit,minimum,target,color,note_hint,sort,archived').order('sort').order('created_at'),
+    sb.from('study_settings').select('data').maybeSingle(),
+    sb.from('study_logs').select('id,item_id,day,start_time,amount,note').gte('day', ws).order('day').order('start_time'),
+  ]);
+  if (its.error || st.error || lg.error) throw (its.error || st.error || lg.error);
+  cache.items = its.data;
+  cache.settings = (st.data && st.data.data) || {};
+  logs = lg.data;
+  loaded = true;
+  lsSet(CACHE_KEY, JSON.stringify(cache));
+  if (!state.picked) state.itemId = null;
+  renderItems(); renderRecent(); updateHint();
+}
+async function enter(user) {
+  uid = user.id;
+  $('login-screen').classList.add('hide');
+  $('app').classList.add('show');
+  try { await loadData(); }
+  catch (e) { status('読み込めませんでした: ' + (e.message || e), 'err'); }
+}
+async function doLogin() {
+  const { data, error } = await sb.auth.signInWithPassword({ email: $('login-email').value.trim(), password: $('login-pass').value });
+  if (error) { $('login-err').textContent = 'ログインできませんでした: ' + error.message; return; }
+  enter(data.user);
+}
+$('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+
+// 画面を出す（キャッシュがあればすぐ項目が選べる）
+$('q-time').value = S.hhmm();
+renderDays(); renderItems(); renderRecent(); updateHint();
+
+// 時間をおいて画面に戻ったら、時刻と日付を今に合わせ、記録を読み直す
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !uid) return;
+  if (!$('q-amount').value && !$('q-note').value) { $('q-time').value = S.hhmm(); state.day = S.isoDay(); renderDays(); updateHint(); }
+  loadData().catch(() => {});
+});
+
+window.addEventListener('DOMContentLoaded', async () => {
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    global: { fetch: (url, opts) => fetch(url, { ...(opts || {}), cache: 'no-store' }) }
+  });
+  const { data } = await sb.auth.getSession();
+  if (data.session) enter(data.session.user);
+  else { $('app').classList.remove('show'); $('login-screen').classList.remove('hide'); }
+});
+</script>
+</body>
+</html>

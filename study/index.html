@@ -75,6 +75,7 @@ nav button.active { background: var(--text); color: var(--bg); }
 .hdr-right > span { font-family: var(--mono); font-size: 11px; }
 .ghost { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
 .ghost:hover { background: var(--soft); }
+a.ghost { color: var(--text); text-decoration: none; font-size: 13px; white-space: nowrap; }
 .ghost.bad { color: var(--red); }
 .ghost.sm { padding: 3px 8px; font-size: 12px; }
 .primary { background: var(--text); color: var(--bg); border: none; border-radius: 6px; padding: 8px 14px; }
@@ -281,6 +282,7 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
     </nav>
     <div class="hdr-right">
       <span id="user-email"></span>
+      <a class="ghost" href="quick.html" title="スマホから手早く報告するページ（ホーム画面に追加して使えます）">✎ クイック報告</a>
       <button class="ghost" onclick="doLogout()">ログアウト</button>
     </div>
   </header>
@@ -369,6 +371,11 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
         <h3>バックアップ</h3>
         <p class="muted" style="margin-bottom:10px">これまでの報告（成果の本文も含む）を CSV でダウンロードします。Excel やスプレッドシートでそのまま開けます。</p>
         <button class="ghost" onclick="downloadCsv()">報告を CSV でダウンロード</button>
+      </div>
+      <div class="card">
+        <h3>スマホから報告する</h3>
+        <p class="muted" style="margin-bottom:10px">項目を選んで量と成果を入れるだけの、報告専用のページです。スマホで開いて「ホーム画面に追加」すると、鉛筆のアイコンからすぐ報告できます。</p>
+        <a class="ghost" href="quick.html" style="display:inline-block">✎ クイック報告を開く</a>
       </div>
       <div class="card">
         <h3>アカウント</h3>

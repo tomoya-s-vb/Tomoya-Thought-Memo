@@ -1,0 +1,14 @@
+{
+  "name": "Tomoya Study 学習の報告",
+  "short_name": "学習の報告",
+  "start_url": "./quick.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f4f0",
+  "theme_color": "#1a1916",
+  "icons": [
+    { "src": "icon-quick-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-quick-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-quick-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
