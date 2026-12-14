@@ -158,6 +158,11 @@ html, body { height: 100%; font-family: var(--sans); background: var(--bg); colo
 #grid-wrap { flex:1; overflow-y:auto; overflow-x: hidden; scrollbar-gutter: stable; }
 #grid { padding: 0; display: flex; flex-direction: column; }
 .group-section + .group-section { margin-top: 6px; }
+/* 「To Notion」フォルダだけに出す一括削除の帯 */
+#bulk-del-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 18px 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; color: var(--text2); }
+#bulk-del-bar button { border: 1px solid var(--border); background: none; border-radius: 6px; padding: 5px 10px; font-size: 12px; color: var(--red); cursor: pointer; white-space: nowrap; }
+#bulk-del-bar button.armed { background: var(--red); color: #fff; border-color: var(--red); }
+#bulk-del-bar button:disabled { opacity: .5; cursor: default; }
 .group-label { font-family: var(--mono); font-size: 10px; color: var(--text3); text-transform: uppercase; letter-spacing: .05em; padding: 0 2px 10px; margin: 0 18px; }
 .group-list { margin-bottom: 10px; }
 .empty-hint { border: 1px dashed var(--border); border-radius: 10px; padding: 14px; text-align: center; font-size: 12px; color: var(--text3); margin: 0 18px; }
@@ -1844,9 +1849,82 @@ function renderGrid() {
   const pinned   = sortGroup(filtered.filter(n => n.pinned));
   const unpinned = sortGroup(filtered.filter(n => !n.pinned));
 
+  const bulkBar = buildBulkDeleteBar();
+  if (bulkBar) el.appendChild(bulkBar);
   el.appendChild(buildGroup('📌 ピン留め', pinned, true));
   el.appendChild(buildGroup(null, unpinned, false));
   updateCurrentEditingHighlight();
+}
+
+/* ── 「To Notion」フォルダのメモを一括削除 ──
+   Notion に移し終えたメモをまとめて片付けるため、名前に「To Notion」を含むフォルダを開いているときだけ、
+   一覧の上に「すべて削除」を出す。押すと「本当に削除（N件）」に変わり、3秒以内にもう一度押すと実行
+   （フォルダの削除と同じ2回押し）。消したメモは通常の削除と同じくゴミ箱に入るので、ゴミ箱から戻せる。
+   検索やタグの絞り込みに関係なく、そのフォルダのメモ全部（ピン留めも含む）が対象。 */
+function isBulkDeleteFolder(folderId) {
+  const f = folders.find(x => x.id === folderId);
+  return !!f && /to\s*notion/i.test(f.name || '');
+}
+let bulkDeleteArmed = false, bulkDeleteTimer = null, bulkDeleting = false, bulkDeleteMsg = null;
+function buildBulkDeleteBar() {
+  if (inTrash || !isBulkDeleteFolder(activeFolder)) return null;
+  const targets = notes.filter(n => n.folder_id === activeFolder);
+  if (!targets.length && !bulkDeleting && !bulkDeleteMsg) return null;
+  const bar = document.createElement('div');
+  bar.id = 'bulk-del-bar';
+  const label = document.createElement('span');
+  label.textContent = bulkDeleting ? '削除しています…' : bulkDeleteMsg || `このフォルダのメモ ${targets.length}件`;
+  bar.title = "消したメモはゴミ箱に入るので、あとから戻せます";
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.disabled = bulkDeleting;
+  btn.className = bulkDeleteArmed ? 'armed' : '';
+  btn.textContent = bulkDeleteArmed ? `本当に削除（${targets.length}件）` : 'すべて削除';
+  btn.onclick = () => bulkDeleteFolderNotes(activeFolder);
+  bar.append(label);
+  if (targets.length || bulkDeleting) bar.append(btn);
+  return bar;
+}
+async function bulkDeleteFolderNotes(folderId) {
+  if (bulkDeleting || !isBulkDeleteFolder(folderId)) return;
+  if (!bulkDeleteArmed) {
+    bulkDeleteArmed = true;
+    clearTimeout(bulkDeleteTimer);
+    bulkDeleteTimer = setTimeout(() => { bulkDeleteArmed = false; renderGrid(); }, 3000);
+    renderGrid();
+    return;
+  }
+  clearTimeout(bulkDeleteTimer);
+  bulkDeleteArmed = false;
+  commitPendingDelete(); // スワイプ削除の取り消し待ちがあれば先に確定させる
+  const targets = notes.filter(n => n.folder_id === folderId);
+  if (!targets.length) { renderGrid(); return; }
+  bulkDeleting = true;
+  renderGrid();
+  try {
+    const now = new Date().toISOString();
+    // 先にゴミ箱へ写してから消す（途中で失敗しても、メモが消えたままにならない順番）
+    for (let i = 0; i < targets.length; i += 100) {
+      const part = targets.slice(i, i + 100);
+      const { error: e1 } = await sb.from('trash').insert(part.map(n => ({ user_id: uid, title: n.title || '', content: n.content || '', deleted_at: now })));
+      if (e1) throw e1;
+      const { error: e2 } = await sb.from('notes').delete().in('id', part.map(n => n.id));
+      if (e2) throw e2;
+      const gone = new Set(part.map(n => n.id));
+      notes = notes.filter(n => !gone.has(n.id));
+      if (currentId && gone.has(currentId)) { currentId = null; closeEditor(); }
+    }
+    bulkDeleteMsg = `${targets.length}件をゴミ箱に移しました（ゴミ箱から戻せます）`;
+  } catch (e) {
+    console.error('bulk delete failed', e);
+    bulkDeleteMsg = '一括削除の途中で失敗しました。残ったメモを確かめてください';
+    await refreshQuietly();
+  } finally {
+    bulkDeleting = false;
+    setTimeout(() => { bulkDeleteMsg = null; renderGrid(); }, 5000);
+    renderThemes();
+    renderGrid();
+  }
 }
 
 /* Highlights whichever card/row is currently open in the editor. Called
