@@ -11,10 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://itvumfppblhirvbuynwt.supabase.co">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
-<link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -23,7 +20,11 @@
   --text: #1a1916; --text2: #6b6860; --text3: #a9a79f; --soft: #e8e6df;
   --green: #2d6a4f; --greenbg: #eaf4ee; --red: #9b2c2c; --redbg: #fdf0f0;
   --amber: #a9720b; --amberbg: #f8f0dd; --diff: rgba(214,158,46,.32); --search-hl: rgba(255,226,0,.62);
-  --mono: 'BIZ UDGothic', monospace; --sans: 'BIZ UDPGothic', sans-serif;
+  /* 端末に入っているフォントを使う（Google Fonts から読み込むのは、開くたびに重かったのでやめた）。
+     Windows には BIZ UD ゴシックが最初から入っているので今までどおりの見た目、
+     iPhone・Mac はヒラギノ、Android は Noto Sans CJK になる。 */
+  --mono: 'BIZ UDGothic', ui-monospace, 'Osaka-Mono', 'MS Gothic', monospace;
+  --sans: 'BIZ UDPGothic', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Noto Sans CJK JP', 'Yu Gothic UI', Meiryo, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -663,6 +664,7 @@ html, body { height: 100%; font-family: var(--sans); background: var(--bg); colo
 </div>
 
 <script>
+let lastGridKey = null; // renderGrid が最後に描いた一覧の並び（renderGridRow で使う）
 /* ── Script map ──
    Auth & boot ............. login, session, initial data load, realtime wiring
    Offline drafts ........... localStorage-backed draft queue + sync/conflict logic
@@ -1189,6 +1191,7 @@ function wireRealtime() {
    setting, so this needs no schema change to work. */
 function applyRealtimeNoteChange(payload) {
   const { eventType, new: newRow, old: oldRow } = payload;
+  let changedId = null; // INSERT/UPDATE のときは、その1行だけ描き直せば足りることが多い
   if (eventType === 'DELETE') {
     const deletedId = oldRow && oldRow.id;
     if (!deletedId) return;
@@ -1204,12 +1207,13 @@ function applyRealtimeNoteChange(payload) {
     const i = notes.findIndex(n => n.id === newRow.id);
     if (i >= 0) notes[i] = { ...notes[i], ...newRow };
     else notes.unshift(newRow);
+    changedId = newRow.id;
   } else {
     return;
   }
   setConn(true);
   renderThemes();
-  if (!inTrash) renderGrid();
+  if (!inTrash) { if (changedId) renderGridRow(changedId); else renderGrid(); }
   refreshOpenEditorIfIdle();
   scheduleConflictUpdate(); // the counterpart note may be what just changed
 }
@@ -1837,6 +1841,7 @@ function renderGrid() {
   openSwipeItem = null; // its DOM node is about to be discarded — drop the stale reference
 
   if (inTrash) {
+    lastGridKey = null;
     const show = getSorted();
     if (!show.length) { el.innerHTML = '<div class="empty-msg">ゴミ箱は空です</div>'; return; }
     const wrap = document.createElement('div');
@@ -1853,6 +1858,33 @@ function renderGrid() {
   if (bulkBar) el.appendChild(bulkBar);
   el.appendChild(buildGroup('📌 ピン留め', pinned, true));
   el.appendChild(buildGroup(null, unpinned, false));
+  lastGridKey = gridKeyFor(pinned, unpinned);
+  updateCurrentEditingHighlight();
+}
+
+/* 自動保存のたびに一覧を丸ごと作り直すと、スマホで打っているときに引っかかるので、
+   一覧の並びと中身（どのメモが出ているか）が前回と同じなら、変わったメモの行だけを差し替える。
+   並びが変わるとき（保存で更新日時が新しくなり上に移るときなど）や、ゴミ箱の表示中は今までどおり全部描き直す。 */
+function gridKeyFor(pinned, unpinned) {
+  return [isMobileLayout() ? 'm' : 'd', activeFolder, activeTheme || '', query,
+          pinned.map(n => n.id).join(','), unpinned.map(n => n.id).join(',')].join('|');
+}
+function renderGridRow(id) {
+  if (inTrash || lastGridKey === null) { renderGrid(); return; }
+  const filtered = getFiltered();
+  const pinned   = sortGroup(filtered.filter(n => n.pinned));
+  const unpinned = sortGroup(filtered.filter(n => !n.pinned));
+  if (gridKeyFor(pinned, unpinned) !== lastGridKey) { renderGrid(); return; }
+  const n = filtered.find(x => x.id === id);
+  if (!n) return; // 一覧に出ていないメモで、一覧そのものは変わっていない
+  const oldRow = document.querySelector('#grid .row[data-id="' + CSS.escape(id) + '"]');
+  if (!oldRow) { renderGrid(); return; }
+  const oldNode = (oldRow.parentElement && oldRow.parentElement.classList.contains('swipe-wrap')) ? oldRow.parentElement : oldRow;
+  const tmp = document.createElement('div');
+  fillItems(tmp, [n], !!n.pinned);
+  if (openSwipeItem && oldNode.contains(openSwipeItem)) openSwipeItem = null;
+  oldNode.replaceWith(tmp.firstElementChild);
+  updateSynthButtonState();
   updateCurrentEditingHighlight();
 }
 
@@ -3080,7 +3112,7 @@ async function doSave() {
 
     if ((result.mode === 'update' || result.mode === 'created' || result.mode === 'noop') && currentId === savingId) editBaseUpdatedAt = result.updatedAt;
     renderThemes();
-    renderGrid();
+    renderGridRow(savingId);
     setStatus('保存済み ✓', 'ok');
     setTimeout(() => setStatus(''), 2500);
   } catch(e) {
@@ -3088,7 +3120,7 @@ async function doSave() {
     // and flushPendingEdits() will retry once the connection comes back. Still
     // re-render so this note's card picks up the "未送信" dot right away.
     setStatus('オフライン・未送信', 'err');
-    renderGrid();
+    renderGridRow(savingId);
   }
 }
 
