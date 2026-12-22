@@ -64,7 +64,7 @@ create policy "individual access" on public.user_settings
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 -- 30日より前にゴミ箱へ入れたものを消す関数。
--- 2026-12-14 時点では、アプリからも定期実行からも呼ばれていない（必要なら手で実行する）。
+-- 2026-12-14 時点では、アプリからも定期実行からも呼ばれていなかった。毎日の自動実行は 002_trash_auto_cleanup.sql で設定する。
 create or replace function public.delete_old_trash()
 returns void
 language sql

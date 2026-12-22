@@ -55,7 +55,7 @@ study/
 
 `*/sql/` の SQL は、いまの Supabase の設定を書き写した記録です。新しいプロジェクトに作り直すときは、Supabase の SQL Editor で次の順に流します。
 
-1. `memo/sql/001_memo_schema.sql`
+1. `memo/sql/001_memo_schema.sql`、`memo/sql/002_trash_auto_cleanup.sql`（ゴミ箱の30日自動削除）
 2. `budget/sql/001_kb_schema.sql` から `009_payslips_utilities.sql` まで番号順（`007_reclassify_2026-12-05.sql` は既存データの修正なので、空のプロジェクトでは飛ばす）
 3. `study/sql/001_study_schema.sql`
 
