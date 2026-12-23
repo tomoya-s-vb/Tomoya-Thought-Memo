@@ -1,4 +1,4 @@
-/* Tomoya Books の「追加」画面（本体 index.html とクイック追加 quick.html で共通）。
+/* Tomoya Books の「追加」画面（本体 index.html の「追加」タブ）。
    Amazon のリンクか ISBN を貼る → book-lookup（openBD・国立国会図書館）で書誌と表紙の下見を出す
    → ステータスなどを選んで「登録」で book-write がその場で Notion にページを作る（表紙が取れなければ要確認「表紙なし」）。
    書名が読み取れなかったリンク（Kindle版や短縮リンクなど）だけは「登録待ちに入れる」で book_inbox に入れ、毎朝の定期処理が Amazon を開いて登録する。
