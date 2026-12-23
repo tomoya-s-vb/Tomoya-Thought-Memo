@@ -20,7 +20,8 @@ let uid = null;
 let items = [], byId = new Map(), options = [];
 let syncInfo = { notion_connected: null, state: null };
 const prefs = Object.assign({ kind: 'Book', group: 'all', sort: 'acquired_desc', layout: 'grid', statsKind: 'Book' }, readJSON(PREF_KEY, {}));
-if (prefs.layout !== 'list') prefs.layout = 'grid';   // 以前の「段」の並べ方は廃止したので表紙の並びに戻す
+if (prefs.layout !== 'list') prefs.layout = 'grid';
+prefs.group = 'all';   // 開いたときは、ステータスのタブを選ばない（すべての本）   // 以前の「段」の並べ方は廃止したので表紙の並びに戻す
 const PIN_KEY = 'booksPins';          // ピン留め（上の段に出す読書中の本）。正は Supabase の book_pins、端末にも控え
 let pins = new Set(readJSON(PIN_KEY, []));
 const filt = { q: '', status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '', needsCheck: false };
@@ -324,7 +325,7 @@ function renderShelf() {
   renderFilters();
   document.querySelectorAll('#layout-seg button').forEach(b => b.classList.toggle('on', b.dataset.l === prefs.layout));
 
-  // 読了・読書中・積読・未購入・一覧（件数は今の種別の中で）
+  // 読了・読書中・積読・未購入（件数は今の種別の中で）。どれも選んでいなければすべて
   const inKindAll = items.filter(i => (i.kind || 'Book') === prefs.kind);
   $('group-tabs').innerHTML = B.GROUP_TABS.map(([k, label]) => `<button data-group="${esc(k)}" class="${k === prefs.group ? 'on' : ''}">${esc(label)}<span class="n">${inKindAll.filter(i => B.inGroupTab(i, k)).length}</span></button>`).join('');
   const list = B.sortItems(B.filterItems(items, { ...filt, kind: prefs.kind, group: prefs.group }), prefs.sort);
@@ -349,7 +350,8 @@ function renderShelf() {
 
 $('group-tabs').onclick = e => {
   const b = e.target.closest('[data-group]'); if (!b) return;
-  prefs.group = b.dataset.group; savePrefs(); shown = 90;
+  // 選んでいるタブをもう一度押すと外れて、すべての本に戻る
+  prefs.group = prefs.group === b.dataset.group ? 'all' : b.dataset.group; savePrefs(); shown = 90;
   renderShelf();
 };
 $('kind-tabs').onclick = e => {
