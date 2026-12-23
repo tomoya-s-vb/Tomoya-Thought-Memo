@@ -17,7 +17,7 @@ let uid = null;
 let items = [], byId = new Map(), options = [];
 let syncInfo = { notion_connected: null, state: null };
 const prefs = Object.assign({ kind: 'Book', sort: 'acquired_desc', layout: 'grid', statsKind: 'Book' }, readJSON(PREF_KEY, {}));
-const filt = { q: '', status: '', storage: '', publisher: '', tag: '', budget: '', needsCheck: false };
+const filt = { q: '', status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '', needsCheck: false };
 let shown = 90;
 let coverUrls = readJSON(COVER_KEY, {});
 let addUI = null;
@@ -235,20 +235,31 @@ async function signCovers() {
 
 /* ── 本棚 ── */
 function fillSelect(el, label, list, value) {
-  el.innerHTML = `<option value="">${esc(label)}（すべて）</option>` + list.map(v => `<option${v === value ? ' selected' : ''}>${esc(v)}</option>`).join('');
+  // list は名前の配列か、{ v: 値, t: 表示 } の配列
+  el.innerHTML = `<option value="">${esc(label)}（すべて）</option>` + list.map(o => {
+    const v = typeof o === 'object' ? o.v : o, t = typeof o === 'object' ? o.t : o;
+    return `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(t)}</option>`;
+  }).join('');
+  el.hidden = !list.length && !value;   // 使われていない絞り込みは出さない
 }
+// 大分類（Tag_Domain）の名前。写しにあるのはページidなので、選択肢の写し（prop 'domain'）で名前に直す
+function domainName(id) { const o = options.find(x => x.prop === 'domain' && x.ref_id === id); return o ? o.name : ''; }
+function domainNames(it) { return (it.domain_ids || []).map(domainName).filter(Boolean); }
 function renderFilters() {
   const inKind = items.filter(i => (i.kind || 'Book') === prefs.kind);
   const used = f => [...new Set(inKind.flatMap(i => Array.isArray(i[f]) ? i[f] : [i[f]]).filter(Boolean))];
   const order = (prop, f) => { const u = new Set(used(f)); return optNames(prop).filter(n => u.has(n)).concat(used(f).filter(n => !optNames(prop).includes(n))); };
+  const usedDomains = new Set(inKind.flatMap(i => i.domain_ids || []));
+  fillSelect($('f-domain'), '分類', opts('domain').filter(o => usedDomains.has(o.ref_id)).map(o => ({ v: o.ref_id, t: o.name })), filt.domain);
   fillSelect($('f-status'), 'ステータス', order('status', 'status'), filt.status);
   fillSelect($('f-storage'), '保管場所', order('storage_place', 'storage_place'), filt.storage);
   fillSelect($('f-publisher'), '出版社', used('publisher').sort((a, b) => a.localeCompare(b, 'ja')), filt.publisher);
   fillSelect($('f-tag'), 'Tag', order('tags', 'tags'), filt.tag);
   fillSelect($('f-budget'), '予算源', order('budget_source', 'budget_source'), filt.budget);
+  fillSelect($('f-referrer'), '紹介元', order('referrer', 'referrer'), filt.referrer);
   $('f-sort').innerHTML = Object.entries(B.SORTS).map(([k, s]) => `<option value="${k}"${k === prefs.sort ? ' selected' : ''}>並べ替え：${esc(s.label)}</option>`).join('');
   $('f-check').checked = filt.needsCheck;
-  const n = ['status', 'storage', 'publisher', 'tag', 'budget'].filter(k => filt[k]).length + (filt.needsCheck ? 1 : 0);
+  const n = ['domain', 'status', 'storage', 'publisher', 'tag', 'budget', 'referrer'].filter(k => filt[k]).length + (filt.needsCheck ? 1 : 0);
   $('filter-btn').textContent = n ? `絞り込み（${n}）` : '絞り込み';
 }
 
@@ -295,18 +306,18 @@ function renderShelf() {
 $('kind-tabs').onclick = e => {
   const b = e.target.closest('[data-kind]'); if (!b) return;
   prefs.kind = b.dataset.kind; savePrefs(); shown = 90;
-  Object.assign(filt, { status: '', storage: '', publisher: '', tag: '', budget: '' });
+  Object.assign(filt, { status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '' });
   renderShelf();
 };
 let qT;
 $('q').oninput = () => { clearTimeout(qT); qT = setTimeout(() => { filt.q = $('q').value; shown = 90; renderShelf(); }, 150); };
 $('filter-btn').onclick = () => { $('filters').hidden = !$('filters').hidden; };
-[['f-status', 'status'], ['f-storage', 'storage'], ['f-publisher', 'publisher'], ['f-tag', 'tag'], ['f-budget', 'budget']].forEach(([id, k]) => {
+[['f-status', 'status'], ['f-storage', 'storage'], ['f-publisher', 'publisher'], ['f-tag', 'tag'], ['f-budget', 'budget'], ['f-domain', 'domain'], ['f-referrer', 'referrer']].forEach(([id, k]) => {
   $(id).onchange = () => { filt[k] = $(id).value; shown = 90; renderShelf(); };
 });
 $('f-sort').onchange = () => { prefs.sort = $('f-sort').value; savePrefs(); renderShelf(); };
 $('f-check').onchange = () => { filt.needsCheck = $('f-check').checked; renderShelf(); };
-$('f-clear').onclick = () => { Object.assign(filt, { status: '', storage: '', publisher: '', tag: '', budget: '', needsCheck: false }); renderShelf(); };
+$('f-clear').onclick = () => { Object.assign(filt, { status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '', needsCheck: false }); renderShelf(); };
 $('layout-seg').onclick = e => { const b = e.target.closest('[data-l]'); if (!b) return; prefs.layout = b.dataset.l; savePrefs(); renderShelf(); };
 $('shelf-area').onclick = e => {
   if (e.target.id === 'more-btn') { shown += 120; renderShelf(); return; }
@@ -366,7 +377,7 @@ function renderDetail() {
         <h2>${esc(it.title)}</h2>
         <div class="who">${esc(it.authors)}</div>
         <div class="who">${esc([it.publisher, it.published_year].filter(Boolean).join(' ・ '))}</div>
-        <div style="margin-top:8px"><span class="tag" style="background:color-mix(in srgb, ${groupColor(B.groupOf(it))} 20%, transparent);color:var(--text)">${esc(it.status || 'ステータスなし')}</span>${(it.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+        <div style="margin-top:8px"><span class="tag" style="background:color-mix(in srgb, ${groupColor(B.groupOf(it))} 20%, transparent);color:var(--text)">${esc(it.status || 'ステータスなし')}</span>${domainNames(it).map(d => `<span class="tag domain">${esc(d)}</span>`).join('')}${(it.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
       </div>
     </div>
     <div class="detail-actions">
@@ -379,6 +390,9 @@ function renderDetail() {
     <div class="card"><table class="props">
       ${propRow('種別', esc(B.KIND_LABEL[it.kind] ? `${it.kind}（${B.KIND_LABEL[it.kind]}）` : it.kind))}
       ${propRow('ステータス', esc(it.status))}
+      ${propRow('読了日', esc(it.finished_on))}
+      ${propRow('分類', esc(domainNames(it).join('、')))}
+      ${propRow('紹介元', esc(it.referrer))}
       ${propRow('保管場所', esc(it.storage_place))}
       ${propRow('予算源', esc(it.budget_source))}
       ${propRow('取得日付', esc(it.acquired_on))}
@@ -435,7 +449,7 @@ function renderBlocks(blocks) {
 }
 
 /* ── 編集 ── */
-const EDIT_FIELDS = ['title', 'authors', 'kind', 'status', 'storage_place', 'budget_source', 'publisher', 'published_year', 'isbn', 'url', 'acquired_on', 'tags', 'source_ids', 'comment', 'needs_check', 'needs_check_reason'];
+const EDIT_FIELDS = ['title', 'authors', 'kind', 'status', 'finished_on', 'storage_place', 'budget_source', 'publisher', 'published_year', 'isbn', 'url', 'acquired_on', 'domain_ids', 'referrer', 'tags', 'source_ids', 'comment', 'needs_check', 'needs_check_reason'];
 
 function renderEdit(orig) {
   const it = JSON.parse(JSON.stringify(orig));
@@ -450,7 +464,10 @@ function renderEdit(orig) {
       <label class="f">書名<input type="text" data-f="title" value="${esc(it.title)}"></label>
       <label class="f">著者・作者<input type="text" data-f="authors" value="${esc(it.authors)}"></label>
       <div class="two"><label class="f">種別${sel('kind', 'kind')}</label><label class="f">ステータス${sel('status', 'status')}</label></div>
+      <div class="two"><label class="f">読了日<input type="date" data-f="finished_on" value="${esc(it.finished_on)}"></label>
+        <label class="f">分類<select data-x="domain"><option value="">（なし）</option>${opts('domain').map(o => `<option value="${esc(o.ref_id)}"${(it.domain_ids || [])[0] === o.ref_id ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label></div>
       <div class="two"><label class="f">保管場所${sel('storage_place', 'storage_place', true)}</label><label class="f">予算源${sel('budget_source', 'budget_source', true)}</label></div>
+      <label class="f">紹介元（要約動画などで知ったとき）${sel('referrer', 'referrer', true)}</label>
       <div class="two"><label class="f">出版社<input type="text" data-f="publisher" list="e-pubs" value="${esc(it.publisher)}"></label>
         <label class="f">出版年<input type="number" data-f="published_year" value="${esc(it.published_year)}" inputmode="numeric"></label></div>
       <datalist id="e-pubs">${optNames('publisher').map(p => `<option value="${esc(p)}">`).join('')}</datalist>
@@ -486,9 +503,20 @@ function renderEdit(orig) {
   };
   $('e-src-hits').onclick = e => { const b = e.target.closest('[data-add]'); if (!b) return; sources.push(b.dataset.add); $('e-src-q').value = ''; $('e-src-hits').innerHTML = ''; renderSources(); };
   renderSources();
+  // 読了のグループに変えたら、空の読了日に今日を入れておく（保存前に直せる）
+  const stSel = $('detail-body').querySelector('[data-f="status"]'), finIn = $('detail-body').querySelector('[data-f="finished_on"]');
+  stSel.onchange = () => {
+    const g = (opts('status').find(o => o.name === stSel.value) || {}).grp || B.groupOf({ status: stSel.value });
+    if (g === '読了' && B.groupOf(orig) !== '読了' && !finIn.value) finIn.value = B.isoDay();
+  };
   $('e-cancel').onclick = () => renderDetail();
   $('e-save').onclick = async () => {
-    const after = { ...orig, tags, source_ids: sources };
+    const dsel = $('detail-body').querySelector('[data-x="domain"]');
+    // 大分類は1冊に1つ。今の値が写しにない分類（Notionで2つ付けたなど）なら、触っていない限りそのまま
+    const curDomains = orig.domain_ids || [];
+    const pickedDomain = dsel.value;
+    const domain_ids = pickedDomain === (curDomains[0] || '') ? curDomains : (pickedDomain ? [pickedDomain] : []);
+    const after = { ...orig, tags, source_ids: sources, domain_ids };
     $('detail-body').querySelectorAll('[data-f]').forEach(i => {
       const f = i.dataset.f;
       after[f] = i.type === 'checkbox' ? i.checked : i.value.trim();

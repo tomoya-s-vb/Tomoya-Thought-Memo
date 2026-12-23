@@ -45,6 +45,8 @@
       if (f.publisher && it.publisher !== f.publisher) return false;
       if (f.budget && it.budget_source !== f.budget) return false;
       if (f.tag && !(it.tags || []).includes(f.tag)) return false;
+      if (f.domain && !(it.domain_ids || []).includes(f.domain)) return false;   // 大分類（Tag_Domain のページid）
+      if (f.referrer && it.referrer !== f.referrer) return false;
       if (f.needsCheck && !it.needs_check) return false;
       if (q) {
         const hay = norm([it.title, it.authors, it.publisher, it.isbn, (it.tags || []).join(' '), it.comment].join(' '));
@@ -59,6 +61,7 @@
     acquired_asc: { label: '取得日付（古い順）', key: it => it.acquired_on || '9999', dir: 1 },
     year_desc: { label: '出版年（新しい順）', key: it => it.published_year || 0, dir: -1 },
     year_asc: { label: '出版年（古い順）', key: it => it.published_year || 9999, dir: 1 },
+    finished_desc: { label: '読了日（新しい順）', key: it => it.finished_on || '', dir: -1 },
     title: { label: 'タイトル', key: it => it.title || '', dir: 1 },
     edited_desc: { label: '最近Notionで更新', key: it => it.notion_edited_at || '', dir: -1 },
   };

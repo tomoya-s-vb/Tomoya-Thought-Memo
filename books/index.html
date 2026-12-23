@@ -17,10 +17,10 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="books.css?v=2">
+<link rel="stylesheet" href="books.css?v=3">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="books-core.js?v=2"></script>
-<script src="books-add.js?v=2"></script>
+<script src="books-core.js?v=3"></script>
+<script src="books-add.js?v=3"></script>
 </head>
 <body>
 
@@ -64,11 +64,13 @@
         <button class="ghost" id="filter-btn">絞り込み</button>
       </div>
       <div class="filters" id="filters" hidden>
+        <select id="f-domain"></select>
         <select id="f-status"></select>
         <select id="f-storage"></select>
         <select id="f-publisher"></select>
         <select id="f-tag"></select>
         <select id="f-budget"></select>
+        <select id="f-referrer"></select>
         <select id="f-sort"></select>
         <label><input type="checkbox" id="f-check"> 要確認だけ</label>
         <button class="ghost sm" id="f-clear">条件を消す</button>
@@ -124,7 +126,7 @@
 
 <div id="toast"></div>
 
-<script src="books-notes.js?v=2"></script>
-<script src="books-app.js?v=2"></script>
+<script src="books-notes.js?v=3"></script>
+<script src="books-app.js?v=3"></script>
 </body>
 </html>

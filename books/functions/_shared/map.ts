@@ -5,6 +5,8 @@ export const DATA_SOURCE_ID = '1684caab-a5b1-4e7e-8f46-b875cd889d07'
 // テンプレートのページ（本棚には出さない）
 export const TEMPLATE_IDS = ['31faf2a6-da27-808d-b1d1-f9b0cb30def1']
 export const isTemplate = (page: any) => TEMPLATE_IDS.includes(normId(page?.id))
+// 「Tag_Domain」（1冊に1つの大分類）は別のデータベースのページを指すリレーション。その一覧の data source
+export const DOMAIN_DATA_SOURCE_ID = 'cb27f872-d5b2-4841-ba1d-bb9857012c32'
 
 // 写しの列 → Notion のプロパティ名と型
 export const FIELDS: Record<string, { prop: string; type: string }> = {
@@ -24,13 +26,16 @@ export const FIELDS: Record<string, { prop: string; type: string }> = {
   comment: { prop: '購入・保存の理由・一言感想', type: 'rich_text' },
   needs_check: { prop: '要確認', type: 'checkbox' },
   needs_check_reason: { prop: '要確認の理由', type: 'rich_text' },
+  domain_ids: { prop: 'Tag_Domain', type: 'relation' },
+  referrer: { prop: '紹介元', type: 'select' },
+  finished_on: { prop: '読了日', type: 'date' },
 }
 export const COVER_PROP = '表紙'
 
 // 選択肢を写すプロパティ（写しの prop 名 → Notion のプロパティ名）
 export const OPTION_PROPS: Record<string, string> = {
   kind: '種別', status: 'ステータス', publisher: '出版社',
-  budget_source: '予算源', storage_place: '保管場所', tags: 'Tag',
+  budget_source: '予算源', storage_place: '保管場所', tags: 'Tag', referrer: '紹介元',
 }
 
 export const STATUS_GROUPS = ['未着手', '読書中', '読了']
@@ -89,6 +94,19 @@ export function statusGroupMap(ds: any): Record<string, string> {
   return Object.keys(out).length ? out : { ...DEFAULT_STATUS_GROUP }
 }
 
+// Tag_Domain のページ（タイトルが分類名）→ 選択肢の行（prop 'domain'、ref_id にページid）
+export function domainPagesToOptions(pages: any[], userId: string): any[] {
+  return pages
+    .filter((pg: any) => !(pg.in_trash || pg.archived || pg.is_archived))
+    .map((pg: any) => {
+      const t = Object.values(pg.properties || {}).find((v: any) => v?.type === 'title') as any
+      return { name: plain(t?.title), ref_id: normId(pg.id), created: pg.created_time || '' }
+    })
+    .filter((o) => o.name)
+    .sort((a, b) => a.created.localeCompare(b.created))
+    .map((o, i) => ({ user_id: userId, prop: 'domain', name: o.name, color: null, grp: null, sort: i, ref_id: o.ref_id }))
+}
+
 export function schemaToOptions(ds: any, userId: string): any[] {
   const rows: any[] = []
   const groups = statusGroupMap(ds)
@@ -98,7 +116,7 @@ export function schemaToOptions(ds: any, userId: string): any[] {
     const opts = p[p.type]?.options || []
     opts.forEach((o: any, i: number) => rows.push({
       user_id: userId, prop: key, name: o.name, color: o.color || null,
-      grp: key === 'status' ? (groups[o.name] || null) : null, sort: i,
+      grp: key === 'status' ? (groups[o.name] || null) : null, sort: i, ref_id: null,
     }))
   }
   return rows
@@ -140,6 +158,9 @@ export function pageToItem(page: any, userId: string, groups: Record<string, str
     comment: plain(p['購入・保存の理由・一言感想']?.rich_text),
     needs_check: !!p['要確認']?.checkbox,
     needs_check_reason: plain(p['要確認の理由']?.rich_text),
+    domain_ids: (p['Tag_Domain']?.relation || []).map((r: any) => normId(r.id)),
+    referrer: sel('紹介元'),
+    finished_on: jstDate(p['読了日']?.date?.start),
     cover_src_key: cover ? cover.key : null,
     cover_src_url: cover ? cover.url : null,
     notion_url: page.url || null,

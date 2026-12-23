@@ -1,8 +1,8 @@
 // 写しを Notion にそろえる部分（book-sync・book-write・book-webhook で共通）。
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { fetchImage } from './common.ts'
-import { getDataSource, getPage, NotionError, queryAll } from './notion.ts'
-import { DEFAULT_STATUS_GROUP, isTemplate, normId, pageToItem, schemaToOptions, statusGroupMap } from './map.ts'
+import { getDataSource, getPage, NotionError, queryAll, updatePage } from './notion.ts'
+import { DEFAULT_STATUS_GROUP, DOMAIN_DATA_SOURCE_ID, domainPagesToOptions, isTemplate, jstDate, normId, pageToItem, schemaToOptions, statusGroupMap } from './map.ts'
 
 export const BUCKET = 'book-covers'
 
@@ -10,6 +10,14 @@ export const BUCKET = 'book-covers'
 export async function refreshOptions(db: SupabaseClient, owner: string): Promise<Record<string, string>> {
   const ds = await getDataSource()
   const rows = schemaToOptions(ds, owner)
+  // 大分類（Tag_Domain）は別のデータベースのページ。トークンがそのデータベースに接続されていなければ、今ある写しをそのまま使う。
+  try {
+    rows.push(...domainPagesToOptions(await queryAll(undefined, DOMAIN_DATA_SOURCE_ID), owner))
+  } catch (e) {
+    const { data: keep } = await db.from('book_options').select('*').eq('user_id', owner).eq('prop', 'domain')
+    rows.push(...(keep || []))
+    console.log('Tag_Domain を読めませんでした', String((e as Error)?.message || e))
+  }
   if (rows.length) {
     const { error } = await db.from('book_options').upsert(rows, { onConflict: 'user_id,prop,name' })
     if (error) throw error
@@ -32,7 +40,33 @@ export async function groupsFromCopy(db: SupabaseClient, owner: string): Promise
   return out
 }
 
+// ステータスが読了のグループ（読了扱い・完全読破・視聴済）に移ったのに読了日が空なら、移った日を Notion の読了日に入れる。
+// 「移った」は写しの前の状態と比べて判断する（写しにまだない本・前から読了の本には入れない）。
+// 移った日は、ページの最終更新日（日本時間）を使う。
+export async function autoFinish(db: SupabaseClient, items: any[]) {
+  const cand = items.filter((it) => it.status_group === '読了' && !it.finished_on && !it.removed)
+  if (!cand.length) return
+  const prev = new Map<string, any>()
+  for (let i = 0; i < cand.length; i += 200) {
+    const { data } = await db.from('book_items').select('id,status_group').in('id', cand.slice(i, i + 200).map((c) => c.id))
+    for (const r of data || []) prev.set(r.id, r)
+  }
+  for (const it of cand) {
+    const p = prev.get(it.id)
+    if (!p || p.status_group === '読了') continue
+    const day = jstDate(it.notion_edited_at) || jstDate(new Date().toISOString())
+    try {
+      const upd = await updatePage(it.id, { '読了日': { date: { start: day } } })
+      it.finished_on = day
+      if (upd?.last_edited_time) it.notion_edited_at = upd.last_edited_time
+    } catch (e) {
+      console.log('読了日を入れられませんでした', it.id, String((e as Error)?.message || e))
+    }
+  }
+}
+
 export async function upsertItems(db: SupabaseClient, items: any[]) {
+  await autoFinish(db, items)
   for (let i = 0; i < items.length; i += 200) {
     const { error } = await db.from('book_items').upsert(items.slice(i, i + 200), { onConflict: 'id' })
     if (error) throw error

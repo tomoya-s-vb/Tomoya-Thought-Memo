@@ -9,7 +9,7 @@
 // ログインした本人だけが使える。
 import { admin, corsHeaders, fetchImage, json, requireOwner } from '../_shared/common.ts'
 import { createPage, errorBody, getPage, inOurList, updatePage, uploadFile } from '../_shared/notion.ts'
-import { changesToProps, coverOf, DATA_SOURCE_ID, FIELDS, normId, pageToItem, richText } from '../_shared/map.ts'
+import { changesToProps, coverOf, DATA_SOURCE_ID, FIELDS, jstDate, normId, pageToItem, richText } from '../_shared/map.ts'
 import { groupsFromCopy, putCover, upsertItems } from '../_shared/sync.ts'
 
 const EDITABLE = Object.keys(FIELDS)
@@ -46,6 +46,11 @@ Deno.serve(async (req) => {
         const latest = pageToItem(page, owner, groups)
         await upsertItems(db, [latest])
         return json({ conflict: true, item: latest, message: 'Notionで更新されています' })
+      }
+      // 読了のグループに移したのに読了日が空なら、今日（日本時間）を入れる
+      if (changes.status && groups[String(changes.status)] === '読了' && !('finished_on' in changes)) {
+        const cur = pageToItem(page, owner, groups)
+        if (cur.status_group !== '読了' && !cur.finished_on) changes.finished_on = jstDate(new Date().toISOString())
       }
       const updated = await updatePage(id, changesToProps(changes))
       const item = pageToItem(updated, owner, groups)

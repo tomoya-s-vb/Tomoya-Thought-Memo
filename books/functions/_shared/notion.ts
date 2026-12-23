@@ -59,14 +59,14 @@ export const createPage = (body: Record<string, unknown>) => notion('/pages', { 
 export const deleteBlock = (id: string) => notion(`/blocks/${id}`, { method: 'DELETE' })
 
 // インプットリストの全ページ（filter があれば絞り込み）
-export async function queryAll(filter?: unknown): Promise<any[]> {
+export async function queryAll(filter?: unknown, dataSourceId: string = DATA_SOURCE_ID): Promise<any[]> {
   const out: any[] = []
   let cursor: string | undefined
   do {
     const body: any = { page_size: 100 }
     if (filter) body.filter = filter
     if (cursor) body.start_cursor = cursor
-    const r = await notion(`/data_sources/${DATA_SOURCE_ID}/query`, { method: 'POST', body })
+    const r = await notion(`/data_sources/${dataSourceId}/query`, { method: 'POST', body })
     out.push(...(r.results || []).filter((p: any) => p.object === 'page'))
     cursor = r.has_more ? r.next_cursor : undefined
   } while (cursor)

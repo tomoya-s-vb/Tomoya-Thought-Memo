@@ -203,3 +203,4 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
 .inbox-row .a { font-size: 11.5px; color: var(--text2); margin-top: 2px; }
 .inbox-row .a.bad { color: var(--red); }
 .inbox-row .btn-col { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.tag.domain { background: var(--soft); color: var(--text); font-weight: 700; }
