@@ -139,6 +139,17 @@
     const m = String(url || '').match(/\/dp\/([A-Z0-9]{10})/i);
     return m ? m[1].toUpperCase() : (url ? String(url).replace(/[?#].*$/, '').replace(/\/$/, '') : null);
   }
+  // Amazon の商品リンクを https://www.amazon.co.jp/dp/<商品番号> にそろえる（インプットリストの書き方）。
+  // 短縮リンク（amzn.asia など）はブラウザでは開けないので、そのまま返す（登録待ちなら毎朝の処理が開いてそろえる）。
+  function canonAmazon(url) {
+    const s = String(url || '').trim();
+    if (!s) return '';
+    let host = '';
+    try { host = new URL(s).hostname.toLowerCase(); } catch (e) { return s; }
+    if (!/(^|\.)amazon\.(co\.jp|com)$/.test(host)) return s;
+    const m = s.match(/\/(?:dp|gp\/product|gp\/aw\/d|o\/ASIN|exec\/obidos\/ASIN)\/([A-Z0-9]{10})(?:[/?#]|$)/i);
+    return m ? `https://www.amazon.co.jp/dp/${m[1].toUpperCase()}` : s;
+  }
   function findDuplicate(items, draft) {
     const isbn = String(draft.isbn || '').replace(/[^0-9Xx]/g, '');
     const key = amazonKey(draft.url);
@@ -204,6 +215,6 @@
   return {
     KINDS, KIND_LABEL, STATUS_GROUPS, DEFAULT_STATUS_GROUP, FIELD_LABEL, SORTS,
     isoDay, norm, groupOf, GROUP_TABS, inGroupTab, filterItems, sortItems, countByKind, countBy, monthly, yearly,
-    amazonKey, findDuplicate, findQueued, bestOption, diff, insertMark, fmtTime,
+    amazonKey, canonAmazon, findDuplicate, findQueued, bestOption, diff, insertMark, fmtTime,
   };
 });

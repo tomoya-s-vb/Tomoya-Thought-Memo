@@ -47,6 +47,18 @@ export function parseInput(input: string): { kind: 'isbn' | 'amazon' | 'short' |
   return { kind: 'url', url: u.toString() }
 }
 
+// Amazon の商品ページのリンクを https://www.amazon.co.jp/dp/<商品番号> の形にそろえる（インプットリストの書き方）。
+// Amazon のリンクでない、または商品番号が読めない（短縮リンクのままなど）ときは、前後の空白を取っただけで返す。
+export function canonAmazonUrl(url: string | null | undefined): string | null {
+  const s = String(url || '').trim()
+  if (!s) return null
+  let host = ''
+  try { host = new URL(s).hostname.toLowerCase() } catch { return s }
+  if (!/(^|\.)amazon\.(co\.jp|com)$/.test(host)) return s
+  const asin = asinFromUrl(s)
+  return asin ? `https://www.amazon.co.jp/dp/${asin}` : s
+}
+
 export function asinFromUrl(url: string): string | null {
   const m = String(url).match(/\/(?:dp|gp\/product|gp\/aw\/d|o\/ASIN|exec\/obidos\/ASIN)\/([A-Z0-9]{10})(?:[/?#]|$)/i)
   return m ? m[1].toUpperCase() : null

@@ -182,7 +182,7 @@
         description: v.description || null, cover_url: draft.cover_url || null,
       };
       const row = {
-        input: fromInput, url: v.url || draft.url || null, isbn: v.isbn || null,
+        input: fromInput, url: B.canonAmazon(v.url || draft.url) || null, isbn: v.isbn || null,
         title_hint: v.title || null, authors_hint: v.authors || null, preset,
       };
       try {
@@ -216,7 +216,7 @@
         title: v.title, authors: v.authors, kind: v.kind, status: v.status,
         storage_place: v.storage_place || null, budget_source: v.budget_source || null,
         publisher: v.publisher || null, published_year: v.published_year ? Number(v.published_year) : null,
-        isbn: v.isbn || null, acquired_on: v.acquired_on || null, url: v.url || null,
+        isbn: v.isbn || null, acquired_on: v.acquired_on || null, url: B.canonAmazon(v.url) || null,
         comment: v.comment, tags,
       };
       try {

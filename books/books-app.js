@@ -599,6 +599,7 @@ function renderEdit(orig) {
     });
     if (after.published_year !== '' && after.published_year != null) after.published_year = Number(after.published_year);
     if (after.isbn) after.isbn = String(after.isbn).replace(/[^0-9Xx]/g, '');
+    if (after.url) after.url = B.canonAmazon(after.url);
     const changes = B.diff(orig, after, EDIT_FIELDS);
     if (!Object.keys(changes).length) { renderDetail(); return; }
     const btn = $('e-save'); btn.disabled = true; btn.textContent = '保存中…';

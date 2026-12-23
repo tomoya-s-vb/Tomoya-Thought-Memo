@@ -11,12 +11,14 @@ import { admin, corsHeaders, fetchImage, json, requireOwner } from '../_shared/c
 import { createPage, errorBody, getPage, inOurList, updatePage, uploadFile } from '../_shared/notion.ts'
 import { changesToProps, coverOf, DATA_SOURCE_ID, FIELDS, jstDate, normId, pageToItem, richText } from '../_shared/map.ts'
 import { groupsFromCopy, putCover, upsertItems } from '../_shared/sync.ts'
+import { canonAmazonUrl } from '../_shared/lookup.ts'
 
 const EDITABLE = Object.keys(FIELDS)
 
 function pick(obj: Record<string, unknown>) {
   const out: Record<string, unknown> = {}
   for (const k of EDITABLE) if (k in (obj || {})) out[k] = obj[k]
+  if ('url' in out) out.url = canonAmazonUrl(out.url as string)   // Amazon のリンクは /dp/<商品番号> の形にそろえる
   return out
 }
 
