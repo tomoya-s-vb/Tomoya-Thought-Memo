@@ -421,6 +421,10 @@ addEventListener('popstate', () => {
   if (!$('detail-sheet').hidden) { detailId = null; sheetClose('detail-sheet', true); renderAll(); }
 });
 $('detail-back').onclick = () => { detailId = null; sheetClose('detail-sheet'); renderAll(); };
+// PC では詳細を重ねて開くので、外側（暗いところ）を押すか Esc で閉じる。スマホは今までどおり全画面
+const popupMode = matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)');
+$('detail-sheet').addEventListener('click', e => { if (popupMode.matches && e.target === $('detail-sheet')) $('detail-back').click(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && popupMode.matches && !$('detail-sheet').hidden && $('notes-sheet').hidden) $('detail-back').click(); });
 
 function openDetail(id) {
   const it = byId.get(id); if (!it) return;
