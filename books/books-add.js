@@ -1,8 +1,8 @@
 /* Tomoya Books の「追加」画面（本体 index.html とクイック追加 quick.html で共通）。
    Amazon のリンクか ISBN を貼る → book-lookup（openBD・国立国会図書館）で書誌と表紙の下見を出す
-   → ステータスなどを選んで「登録待ちに入れる」で book_inbox に1行入る。毎朝の定期処理が Amazon を開いて Notion にページを作る。
-   （Supabase のサーバーからは Amazon が読めないため。急ぐときは「今すぐ登録」で book-write が下見の内容のままページを作る。
-     「手で入れる」も book-write で直接作る）
+   → ステータスなどを選んで「登録」で book-write がその場で Notion にページを作る（表紙が取れなければ要確認「表紙なし」）。
+   書名が読み取れなかったリンク（Kindle版や短縮リンクなど）だけは「登録待ちに入れる」で book_inbox に入れ、毎朝の定期処理が Amazon を開いて登録する。
+   「手で入れる」も book-write で直接作る。
    BooksAdd.mount(要素, ctx) で使う。ctx = { sb, uid, options(prop) → [{name, grp}], items() → 写し, inbox() → 登録待ちの行,
      toast(msg), onCreated(item), onQueued(row), onOpenExisting(item)（なければ「開く」は出さない） } */
 (function (root) {
@@ -34,7 +34,7 @@
           <input type="search" class="add-input" placeholder="https://amzn.asia/d/… または 978…" enterkeyhint="go" autocomplete="off">
           <button class="primary add-fetch">取得</button>
         </div>
-        <div class="muted add-hint">リンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録待ちに入れる」と、毎朝の処理がAmazonを開いてNotionにページを作ります。<button class="linklike add-manual">手で入れる</button></div>
+        <div class="muted add-hint">リンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。<button class="linklike add-manual">手で入れる</button></div>
         <div class="add-msg"></div>
       </div>
       <div class="add-form"></div>`;
@@ -93,7 +93,8 @@
       tags = [];
       dup = B.findDuplicate(ctx.items(), draft);
       queuedDup = B.findQueued(ctx.inbox ? ctx.inbox() : [], draft, fromInput);
-      const queue = !!fromInput;   // 貼ったリンク・ISBN からの下見なら、登録待ちに入れるのが基本
+      // 書名まで読み取れたらその場で登録する。読み取れなかったリンクだけ、登録待ち（毎朝の処理）に回せる
+      const queue = !!fromInput && !draft.title;
       $('.add-form').innerHTML = `
         ${dup ? `<div class="banner">すでに本棚にあります：<b>${esc(dup.title)}</b>
           <div class="btn-row">${ctx.onOpenExisting ? '<button class="ghost sm add-open">その本を開く</button>' : ''}</div></div>` : ''}
@@ -130,13 +131,12 @@
             <input type="search" class="tag-q" placeholder="Tagをさがす" style="margin:4px 0 6px">
             <div class="chips tag-chips"></div></div>
           <label class="f">購入・保存の理由・一言感想<textarea data-f="comment"></textarea></label>
-          <label class="f">紹介文（本文の🌟Webページ記載に入ります）${src('description')}<textarea data-f="description" style="min-height:120px">${esc(draft.description)}</textarea></label>
-          ${queue ? '<div class="muted">「登録待ちに入れる」と、明日の朝までにAmazonの書誌・表紙・紹介文でNotionにページができます。空欄はAmazonの内容で埋め、ここで選んだステータスなどはそのまま使います。</div>' : ''}
+          ${queue ? '<div class="muted">書名を読み取れなかったので、書名を入れて「登録」するか、「登録待ちに入れる」で明日の朝の処理にAmazonから読み取ってもらえます。</div>'
+            : fromInput && !draft.cover_url ? '<div class="muted">表紙が取れなかったので、要確認（表紙なし）を付けて登録します。翌朝の処理が表紙を埋めます。</div>' : ''}
           <div class="form-actions">
             <button class="ghost add-clear">やめる</button>
-            ${queue ? `<button class="ghost add-save">今すぐ登録</button>
-            <button class="primary add-queue">${dup || queuedDup ? 'それでも登録待ちに入れる' : '登録待ちに入れる'}</button>`
-              : `<button class="primary add-save">${dup ? 'それでも登録' : '登録'}</button>`}
+            ${queue ? `<button class="ghost add-queue">${dup || queuedDup ? 'それでも登録待ちに入れる' : '登録待ちに入れる'}</button>` : ''}
+            <button class="primary add-save">${dup ? 'それでも登録' : '登録'}</button>
           </div>
         </div>`;
       const tq = $('.tag-q');
@@ -179,7 +179,7 @@
         storage_place: v.storage_place || null, budget_source: v.budget_source || null,
         acquired_on: v.acquired_on || null, tags, comment: v.comment || null,
         publisher: v.publisher || null, published_year: v.published_year ? Number(v.published_year) : null,
-        description: v.description || null, cover_url: draft.cover_url || null,
+        cover_url: draft.cover_url || null,
       };
       const row = {
         input: fromInput, url: B.canonAmazon(v.url || draft.url) || null, isbn: v.isbn || null,
@@ -219,8 +219,10 @@
         isbn: v.isbn || null, acquired_on: v.acquired_on || null, url: B.canonAmazon(v.url) || null,
         comment: v.comment, tags,
       };
+      // 貼ったリンクから表紙が取れなかった本は、要確認（表紙なし）を付けて登録する。翌朝の定時処理が表紙を埋める
+      if (fromInput && !draft.cover_url) { item.needs_check = true; item.needs_check_reason = '表紙なし'; }
       try {
-        const data = await call(ctx.sb, 'book-write', { op: 'create', item, description: v.description, cover_url: draft.cover_url || null, force: !!dup });
+        const data = await call(ctx.sb, 'book-write', { op: 'create', item, cover_url: draft.cover_url || null, force: !!dup });
         if (data.duplicate) { dup = data.duplicate; renderForm(); ctx.toast('すでに本棚にあります'); return; }
         if (data.error) throw new Error(data.message || data.error);
         remember(v);
@@ -231,7 +233,7 @@
         ctx.toast('登録できませんでした：' + (e.message || e));
       } finally {
         busy = false;
-        const b2 = $('.add-save'); if (b2) { b2.disabled = false; b2.textContent = fromInput ? '今すぐ登録' : (dup ? 'それでも登録' : '登録'); }
+        const b2 = $('.add-save'); if (b2) { b2.disabled = false; b2.textContent = dup ? 'それでも登録' : '登録'; }
       }
     }
 
