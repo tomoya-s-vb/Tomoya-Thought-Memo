@@ -17,10 +17,10 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="books.css?v=10">
+<link rel="stylesheet" href="books.css?v=11">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="books-core.js?v=10"></script>
-<script src="books-add.js?v=10"></script>
+<script src="books-core.js?v=11"></script>
+<script src="books-add.js?v=11"></script>
 </head>
 <body>
 
@@ -97,6 +97,7 @@
 
 <!-- 詳細・編集 -->
 <div class="sheet" id="detail-sheet" hidden>
+  <div class="sheet-panel">
   <div class="sheet-head">
     <button class="icon-btn" id="detail-back" aria-label="戻る">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
@@ -104,6 +105,7 @@
     <div class="ttl" id="detail-ttl"></div>
   </div>
   <div class="sheet-body" id="detail-body"></div>
+  </div>
 </div>
 
 <!-- 読書メモ -->
@@ -126,7 +128,7 @@
 
 <div id="toast"></div>
 
-<script src="books-notes.js?v=10"></script>
-<script src="books-app.js?v=10"></script>
+<script src="books-notes.js?v=11"></script>
+<script src="books-app.js?v=11"></script>
 </body>
 </html>
