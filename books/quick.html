@@ -18,10 +18,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="books.css?v=1">
+<link rel="stylesheet" href="books.css?v=2">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="books-core.js?v=1"></script>
-<script src="books-add.js?v=1"></script>
+<script src="books-core.js?v=2"></script>
+<script src="books-add.js?v=2"></script>
 <style>
   main { max-width: 560px; }
   header .home { margin-left: auto; font-size: 13px; }
@@ -70,15 +70,17 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add
 /* 選択肢と写しは本体と同じ端末の控え（booksCache）を使い、裏で最新を読む */
 let cache = {};
 try { cache = JSON.parse(localStorage.getItem('booksCache') || '{}'); } catch (e) {}
-let options = cache.options || [], items = cache.items || [];
+let options = cache.options || [], items = cache.items || [], inbox = [];
 
 async function refresh() {
-  const [o, i] = await Promise.all([
+  const [o, i, q] = await Promise.all([
     sb.from('book_options').select('*'),
     sb.from('book_items').select('id,title,authors,isbn,url,removed').eq('removed', false).range(0, 1999),
+    sb.from('book_inbox').select('id,input,url,isbn,title_hint,status').eq('status', 'pending'),
   ]);
   if (!o.error) options = o.data;
   if (!i.error) items = i.data;
+  if (!q.error) inbox = q.data;
 }
 
 let ui = null;
@@ -86,7 +88,11 @@ function start() {
   $('login-screen').classList.add('hide');
   $('app').classList.add('show');
   ui = window.BooksAdd.mount($('add-root'), {
-    sb, toast, items: () => items,
+    sb, toast, items: () => items, inbox: () => inbox,
+    onQueued: row => {
+      inbox = [row, ...inbox];
+      $('done').innerHTML = `<div class="banner good">「${esc(row.title_hint || row.url || row.input)}」を登録待ちに入れました。明日の朝までにNotionに登録されます。<a href="./index.html">本棚で見る</a></div>`;
+    },
     options: prop => options.filter(o => o.prop === prop).sort((a, b) => a.sort - b.sort),
     onCreated: item => {
       items = [item, ...items];

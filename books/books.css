@@ -193,3 +193,13 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
 .copy-line { display: flex; gap: 8px; align-items: center; background: var(--soft); border-radius: 6px; padding: 6px 8px; font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
 .copy-line span { flex: 1; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+/* 登録待ち（リンクから追加して、毎朝の処理がNotionに登録するまで） */
+.inbox { margin: 0 0 12px; padding: 10px 12px; }
+.inbox-row { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.inbox-row:first-of-type { border-top: none; margin-top: 4px; }
+.inbox-row .cover { width: 38px; flex: none; opacity: .75; }
+.inbox-row .t { font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.inbox-row .a { font-size: 11.5px; color: var(--text2); margin-top: 2px; }
+.inbox-row .a.bad { color: var(--red); }
+.inbox-row .btn-col { display: flex; flex-direction: column; gap: 6px; flex: none; }

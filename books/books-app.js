@@ -71,12 +71,14 @@ async function enterApp(user) {
   if (cached && cached.items) { setItems(cached.items); options = cached.options || []; renderAll(); }
   else $('shelf-area').innerHTML = '<div class="empty">読み込み中…</div>';
   addUI = window.BooksAdd.mount($('add-root'), {
-    sb, options: prop => opts(prop), items: () => items, toast,
+    sb, options: prop => opts(prop), items: () => items, inbox: () => inbox, toast,
     onCreated: item => { upsertLocal(item); renderAll(); showView('shelf'); openDetail(item.id); },
+    onQueued: row => { inbox = [row, ...inbox]; showView('shelf'); },
     onOpenExisting: item => openDetail(item.id),
   });
   window.BooksNotes.init({ sb, call, toast, byId: id => byId.get(id), onPushed: id => refreshOne(id), sheetOpen, sheetClose });
   await loadAll();
+  loadInbox();
   refreshStatus();
   // ほかのアプリの「共有」などから ?add=URL で開いたとき
   const add = new URLSearchParams(location.search).get('add');
@@ -101,6 +103,55 @@ async function loadAll() {
     toast('読み込めませんでした：' + (e.message || e));
   }
 }
+
+/* ── 登録待ち（book_inbox）──
+   リンクから追加したものは、毎朝の処理が Notion にページを作るまでここに並ぶ。
+   作り終わった行（done）は、その本が本棚の写しに入った時点で表示から消える。 */
+let inbox = [];
+async function loadInbox() {
+  try {
+    const since = new Date(Date.now() - 3 * 86400e3).toISOString();
+    const { data, error } = await sb.from('book_inbox').select('*')
+      .or(`status.in.(pending,failed),processed_at.gte.${since}`).order('created_at', { ascending: false });
+    if (error) throw error;
+    inbox = data || [];
+    // ページはできたのに写しにまだないもの（夜の取り込み前）は、1冊ずつ写しを読み直してみる
+    for (const r of inbox.filter(r => r.status === 'done' && r.notion_page_id && !byId.has(r.notion_page_id))) await refreshOne(r.notion_page_id);
+    if (currentView === 'shelf') renderShelf();
+  } catch (e) { inbox = []; }
+}
+function renderInbox() {
+  const rows = inbox.filter(r => r.status !== 'done' || (r.notion_page_id && !byId.has(r.notion_page_id)));
+  const el = $('inbox-area');
+  if (!rows.length) { el.innerHTML = ''; return; }
+  const label = r => r.status === 'pending' ? '明日の朝、Notionに登録します'
+    : r.status === 'failed' ? '登録できませんでした' + (r.error ? '：' + r.error : '')
+    : 'Notionに登録済み。本棚には夜の取り込みで並びます';
+  el.innerHTML = `<div class="inbox card"><span class="lbl-mono">登録待ち　${rows.length}</span>
+    ${rows.map(r => {
+      const p = r.preset || {};
+      const cover = p.cover_url ? `<img src="${esc(p.cover_url)}" alt="" referrerpolicy="no-referrer">` : `<div class="ph"><b>${esc(r.title_hint || '登録待ち')}</b><span></span></div>`;
+      return `<div class="inbox-row ${esc(r.status)}"><div class="cover">${cover}</div>
+        <div style="min-width:0;flex:1"><div class="t">${esc(r.title_hint || r.url || r.input)}</div>
+          <div class="a">${esc([r.authors_hint, p.status, p.storage_place].filter(Boolean).join(' ・ '))}</div>
+          <div class="a ${r.status === 'failed' ? 'bad' : ''}">${esc(label(r))}</div></div>
+        <div class="btn-col">${r.status === 'failed' ? `<button class="ghost sm" data-retry="${esc(r.id)}">もう一度</button>` : ''}
+          ${r.status === 'done' ? '' : `<button class="ghost sm" data-drop="${esc(r.id)}">${r.status === 'pending' ? '取り消す' : '消す'}</button>`}</div></div>`;
+    }).join('')}</div>`;
+}
+$('inbox-area').onclick = async e => {
+  const d = e.target.closest('[data-drop]'), t = e.target.closest('[data-retry]');
+  if (d) {
+    if (!confirm('この登録待ちを取り消しますか？')) return;
+    const { error } = await sb.from('book_inbox').delete().eq('id', d.dataset.drop).neq('status', 'done');
+    if (error) { toast('取り消せませんでした：' + error.message); return; }
+    inbox = inbox.filter(r => r.id !== d.dataset.drop); renderInbox(); toast('取り消しました');
+  } else if (t) {
+    const { data, error } = await sb.from('book_inbox').update({ status: 'pending', error: null, processed_at: null }).eq('id', t.dataset.retry).select().single();
+    if (error) { toast('やり直せませんでした：' + error.message); return; }
+    inbox = inbox.map(r => r.id === data.id ? data : r); renderInbox(); toast('明日の朝にもう一度登録します');
+  }
+};
 
 async function refreshOne(id) {
   const { data } = await sb.from('book_items').select('*').eq('id', id).maybeSingle();
@@ -202,6 +253,7 @@ function renderFilters() {
 }
 
 function renderShelf() {
+  renderInbox();
   // 読書中の列
   const reading = items.filter(i => i.status === '読書中' || (i.status_group === '読書中'));
   $('reading').hidden = !reading.length;
@@ -272,6 +324,7 @@ $('reload-btn').onclick = async () => {
     if (r && r.error) toast(r.message || r.error);
     else toast(`Notionから${r.fetched}件を取り直しました` + (r.covers_pending ? `（表紙の残り${r.covers_pending}件）` : ''));
     await loadAll();
+    await loadInbox();
     refreshStatus();
   } catch (e) { toast('再読み込みできませんでした：' + e.message); }
   finally { btn.classList.remove('spin'); }

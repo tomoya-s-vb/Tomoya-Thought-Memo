@@ -1,7 +1,10 @@
 /* Tomoya Books の「追加」画面（本体 index.html とクイック追加 quick.html で共通）。
-   Amazon のリンクか ISBN を貼る → book-lookup で書誌と表紙を取って下書きを出す → 足して「登録」で book-write が Notion にページを作る。
-   BooksAdd.mount(要素, ctx) で使う。ctx = { sb, options(prop) → [{name, grp}], items() → 写し, toast(msg),
-     onCreated(item), onOpenExisting(item)（なければ「開く」は出さない） } */
+   Amazon のリンクか ISBN を貼る → book-lookup（openBD・国立国会図書館）で書誌と表紙の下見を出す
+   → ステータスなどを選んで「登録待ちに入れる」で book_inbox に1行入る。毎朝の定期処理が Amazon を開いて Notion にページを作る。
+   （Supabase のサーバーからは Amazon が読めないため。急ぐときは「今すぐ登録」で book-write が下見の内容のままページを作る。
+     「手で入れる」も book-write で直接作る）
+   BooksAdd.mount(要素, ctx) で使う。ctx = { sb, uid, options(prop) → [{name, grp}], items() → 写し, inbox() → 登録待ちの行,
+     toast(msg), onCreated(item), onQueued(row), onOpenExisting(item)（なければ「開く」は出さない） } */
 (function (root) {
   const B = root.Books;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,7 +22,8 @@
   }
 
   function mount(el, ctx) {
-    let draft = null, sources = {}, tags = [], busy = false, dup = null;
+    let draft = null, sources = {}, tags = [], busy = false, dup = null, queuedDup = null;
+    let fromInput = '';   // 下見をしたときに貼ってあった文字（登録待ちに入れるときに使う）
     let last = {};
     try { last = JSON.parse(localStorage.getItem(LAST_KEY) || '{}'); } catch (e) {}
 
@@ -30,7 +34,7 @@
           <input type="search" class="add-input" placeholder="https://amzn.asia/d/… または 978…" enterkeyhint="go" autocomplete="off">
           <button class="primary add-fetch">取得</button>
         </div>
-        <div class="muted add-hint">リンクを貼って「取得」を押すと、書名・著者・表紙などを読み取って下書きを出します。<button class="linklike add-manual">手で入れる</button></div>
+        <div class="muted add-hint">リンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録待ちに入れる」と、毎朝の処理がAmazonを開いてNotionにページを作ります。<button class="linklike add-manual">手で入れる</button></div>
         <div class="add-msg"></div>
       </div>
       <div class="add-form"></div>`;
@@ -39,7 +43,7 @@
 
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); lookup(); } });
     $('.add-fetch').onclick = lookup;
-    $('.add-manual').onclick = () => { draft = { kind: 'Book' }; sources = {}; renderForm(); };
+    $('.add-manual').onclick = () => { draft = { kind: 'Book' }; sources = {}; fromInput = ''; renderForm(); };
 
     function msg(html, cls) { $('.add-msg').innerHTML = html ? `<div class="banner ${cls || ''}" style="margin:10px 0 0">${html}</div>` : ''; }
 
@@ -47,9 +51,16 @@
       const v = input.value.trim();
       if (!v || busy) return;
       busy = true; $('.add-fetch').disabled = true; $('.add-fetch').textContent = '取得中…'; msg('');
+      fromInput = v;
+      const linkLike = /^https?:\/\//i.test(v) || /amzn\.|amazon\./i.test(v);
       try {
         const data = await call(ctx.sb, 'book-lookup', { input: v });
-        if (data.error) { msg(esc(data.message || data.error), 'bad'); return; }
+        if (data.error) {
+          // 下見ができなくても、Amazon のリンクなら登録待ちには入れられる（毎朝の処理が Amazon を開く）
+          if (linkLike) { draft = { kind: 'Book', url: v }; sources = {}; msg('この場では書誌を読み取れませんでした。そのまま登録待ちに入れれば、毎朝の処理がAmazonから読み取ります。'); renderForm(); }
+          else msg(esc(data.message || data.error), 'bad');
+          return;
+        }
         draft = { kind: 'Book', ...data.draft };
         sources = data.sources || {};
         const notes = (data.notes || []).map(esc);
@@ -60,7 +71,8 @@
         msg(notes.join('<br>'), notes.length ? '' : 'good');
         renderForm();
       } catch (e) {
-        msg('読み取りに失敗しました。もう一度お試しいただくか、「手で入れる」で入力してください。<br><span class="muted">' + esc(e.message || e) + '</span>', 'bad');
+        if (linkLike) { draft = { kind: 'Book', url: v }; sources = {}; renderForm(); }
+        msg('この場では読み取れませんでした。' + (linkLike ? 'そのまま登録待ちに入れれば、毎朝の処理がAmazonから読み取ります。' : 'もう一度お試しいただくか、「手で入れる」で入力してください。') + '<br><span class="muted">' + esc(e.message || e) + '</span>', linkLike ? '' : 'bad');
       } finally {
         busy = false; $('.add-fetch').disabled = false; $('.add-fetch').textContent = '取得';
       }
@@ -80,9 +92,12 @@
       const status = last.status && statuses.includes(last.status) ? last.status : (statuses.includes('積読') ? '積読' : statuses[0]);
       tags = [];
       dup = B.findDuplicate(ctx.items(), draft);
+      queuedDup = B.findQueued(ctx.inbox ? ctx.inbox() : [], draft, fromInput);
+      const queue = !!fromInput;   // 貼ったリンク・ISBN からの下見なら、登録待ちに入れるのが基本
       $('.add-form').innerHTML = `
         ${dup ? `<div class="banner">すでに本棚にあります：<b>${esc(dup.title)}</b>
           <div class="btn-row">${ctx.onOpenExisting ? '<button class="ghost sm add-open">その本を開く</button>' : ''}</div></div>` : ''}
+        ${queuedDup ? `<div class="banner">すでに登録待ちに入っています：<b>${esc(queuedDup.title_hint || queuedDup.url || queuedDup.input)}</b></div>` : ''}
         <div class="card form">
           <div class="add-draft-top">
             <div class="cover">${draft.cover_url ? `<img src="${esc(draft.cover_url)}" alt="" referrerpolicy="no-referrer">` : `<div class="ph"><b>${esc(draft.title || '表紙なし')}</b><span></span></div>`}</div>
@@ -116,9 +131,12 @@
             <div class="chips tag-chips"></div></div>
           <label class="f">購入・保存の理由・一言感想<textarea data-f="comment"></textarea></label>
           <label class="f">紹介文（本文の🌟Webページ記載に入ります）${src('description')}<textarea data-f="description" style="min-height:120px">${esc(draft.description)}</textarea></label>
+          ${queue ? '<div class="muted">「登録待ちに入れる」と、明日の朝までにAmazonの書誌・表紙・紹介文でNotionにページができます。空欄はAmazonの内容で埋め、ここで選んだステータスなどはそのまま使います。</div>' : ''}
           <div class="form-actions">
             <button class="ghost add-clear">やめる</button>
-            <button class="primary add-save">${dup ? 'それでも登録' : '登録'}</button>
+            ${queue ? `<button class="ghost add-save">今すぐ登録</button>
+            <button class="primary add-queue">${dup || queuedDup ? 'それでも登録待ちに入れる' : '登録待ちに入れる'}</button>`
+              : `<button class="primary add-save">${dup ? 'それでも登録' : '登録'}</button>`}
           </div>
         </div>`;
       const tq = $('.tag-q');
@@ -139,10 +157,48 @@
       renderTags();
       $('.add-clear').onclick = reset;
       $('.add-save').onclick = save;
+      const qb = $('.add-queue'); if (qb) qb.onclick = enqueue;
       const op = $('.add-open'); if (op) op.onclick = () => ctx.onOpenExisting(dup);
     }
 
-    function reset() { draft = null; dup = null; $('.add-form').innerHTML = ''; input.value = ''; msg(''); }
+    function reset() { draft = null; dup = null; queuedDup = null; fromInput = ''; $('.add-form').innerHTML = ''; input.value = ''; msg(''); }
+
+    function remember(v) {
+      last = { status: v.status, storage_place: v.storage_place, budget_source: v.budget_source };
+      try { localStorage.setItem(LAST_KEY, JSON.stringify(last)); } catch (e) {}
+    }
+
+    /* 登録待ちの箱（book_inbox）に入れる。Notion へのページ作りは毎朝の定期処理が行う。 */
+    async function enqueue() {
+      if (busy) return;
+      const v = collect();
+      busy = true;
+      const btn = $('.add-queue'); btn.disabled = true; btn.textContent = '入れています…';
+      const preset = {
+        kind: v.kind || 'Book', status: v.status || null,
+        storage_place: v.storage_place || null, budget_source: v.budget_source || null,
+        acquired_on: v.acquired_on || null, tags, comment: v.comment || null,
+        publisher: v.publisher || null, published_year: v.published_year ? Number(v.published_year) : null,
+        description: v.description || null, cover_url: draft.cover_url || null,
+      };
+      const row = {
+        input: fromInput, url: v.url || draft.url || null, isbn: v.isbn || null,
+        title_hint: v.title || null, authors_hint: v.authors || null, preset,
+      };
+      try {
+        const { data, error } = await ctx.sb.from('book_inbox').insert(row).select().single();
+        if (error) throw error;
+        remember(v);
+        ctx.toast('登録待ちに入れました。明日の朝までにNotionに登録されます');
+        reset();
+        ctx.onQueued && ctx.onQueued(data);
+      } catch (e) {
+        ctx.toast('登録待ちに入れられませんでした：' + (e.message || e));
+      } finally {
+        busy = false;
+        const b2 = $('.add-queue'); if (b2) { b2.disabled = false; b2.textContent = '登録待ちに入れる'; }
+      }
+    }
 
     function collect() {
       const v = {};
@@ -167,8 +223,7 @@
         const data = await call(ctx.sb, 'book-write', { op: 'create', item, description: v.description, cover_url: draft.cover_url || null, force: !!dup });
         if (data.duplicate) { dup = data.duplicate; renderForm(); ctx.toast('すでに本棚にあります'); return; }
         if (data.error) throw new Error(data.message || data.error);
-        try { localStorage.setItem(LAST_KEY, JSON.stringify({ status: v.status, storage_place: v.storage_place, budget_source: v.budget_source })); } catch (e) {}
-        last = { status: v.status, storage_place: v.storage_place, budget_source: v.budget_source };
+        remember(v);
         ctx.toast('Notionに登録しました' + ((data.notes || []).length ? '（' + data.notes.join('、') + '）' : ''));
         reset();
         ctx.onCreated && ctx.onCreated(data.item);
@@ -176,7 +231,7 @@
         ctx.toast('登録できませんでした：' + (e.message || e));
       } finally {
         busy = false;
-        const b2 = $('.add-save'); if (b2) { b2.disabled = false; b2.textContent = dup ? 'それでも登録' : '登録'; }
+        const b2 = $('.add-save'); if (b2) { b2.disabled = false; b2.textContent = fromInput ? '今すぐ登録' : (dup ? 'それでも登録' : '登録'); }
       }
     }
 

@@ -130,6 +130,14 @@
     const key = amazonKey(draft.url);
     return items.find(it => !it.removed && ((isbn && it.isbn === isbn) || (key && amazonKey(it.url) === key))) || null;
   }
+  // 登録待ち（book_inbox の pending）に同じものがすでに入っていないか
+  function findQueued(rows, draft, input) {
+    const isbn = String(draft.isbn || '').replace(/[^0-9Xx]/g, '');
+    const key = amazonKey(draft.url);
+    const raw = String(input || '').trim();
+    return (rows || []).find(r => r.status === 'pending' && (
+      (isbn && r.isbn === isbn) || (key && (amazonKey(r.url) === key || amazonKey(r.input) === key)) || (raw && r.input === raw))) || null;
+  }
 
   // 取ってきた出版社名に近い既存の選択肢（表記をそろえるため）
   function bestOption(name, options) {
@@ -182,6 +190,6 @@
   return {
     KINDS, KIND_LABEL, STATUS_GROUPS, DEFAULT_STATUS_GROUP, FIELD_LABEL, SORTS,
     isoDay, norm, groupOf, filterItems, sortItems, countByKind, countBy, monthly, yearly,
-    amazonKey, findDuplicate, bestOption, diff, insertMark, fmtTime,
+    amazonKey, findDuplicate, findQueued, bestOption, diff, insertMark, fmtTime,
   };
 });
