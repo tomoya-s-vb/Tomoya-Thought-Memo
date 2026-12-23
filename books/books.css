@@ -87,6 +87,9 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
 .kind-tabs button { flex: none; border: 1px solid var(--border); background: var(--surface); border-radius: 100px; padding: 6px 13px; font-size: 13px; color: var(--text2); }
 .kind-tabs button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
 .kind-tabs .n { font-family: var(--mono); font-size: 11px; margin-left: 4px; opacity: .7; }
+.kind-tabs.small { margin-top: -4px; }
+.kind-tabs.small button { padding: 4px 11px; font-size: 12px; }
+.pin-btn.on { background: var(--amberbg); }
 
 /* 検索と絞り込み */
 .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
@@ -100,8 +103,11 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
 .seg button.on { background: var(--text); color: var(--bg); }
 
 /* 表紙の並び */
-.shelf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 12px; }
-@media (min-width: 560px) { .shelf { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); } }
+.shelf { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 8px; }
+@media (min-width: 560px) { .shelf { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px 12px; } }
+.shelf .cover .ph { padding: 7px 6px; }
+.shelf .cover .ph b { font-size: 10.5px; -webkit-line-clamp: 5; }
+.shelf .cover .ph span { font-size: 9.5px; }
 .shelf-band { margin-bottom: 18px; }
 .shelf-band > .lbl-mono { display: block; margin-bottom: 8px; }
 .book { background: none; border: none; text-align: left; display: flex; flex-direction: column; gap: 5px; min-width: 0; color: var(--text); }

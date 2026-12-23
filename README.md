@@ -80,7 +80,7 @@ books/
 1. `memo/sql/001_memo_schema.sql`
 2. `budget/sql/001_kb_schema.sql` から `009_payslips_utilities.sql` まで番号順（`007_reclassify_2026-12-05.sql` は既存データの修正なので、空のプロジェクトでは飛ばす）
 3. `study/sql/001_study_schema.sql`
-4. `books/sql/001_books_schema.sql`、`books/sql/002_books_cron.sql`（002 の URL は新しいプロジェクトのものに書き換える）、`books/sql/003_books_inbox.sql`、`books/sql/004_books_domain.sql`、`books/sql/005_books_perf.sql`
+4. `books/sql/001_books_schema.sql`、`books/sql/002_books_cron.sql`（002 の URL は新しいプロジェクトのものに書き換える）、`books/sql/003_books_inbox.sql`、`books/sql/004_books_domain.sql`、`books/sql/005_books_perf.sql`、`books/sql/006_books_pins.sql`
 
 本棚の Edge Function は `books/functions/` にあります。配置するときは、各関数の `index.ts` と `_shared/` をいっしょに配置します
 （いまの Supabase には、それぞれを `deno bundle` で1ファイルにまとめたものを置いています）。

@@ -33,6 +33,15 @@
     return item.status_group || DEFAULT_STATUS_GROUP[item.status] || '未着手';
   }
 
+  /* 本棚の上の「読了・読書中・積読・未購入・一覧」。読了と読書中は Notion のステータスのグループ
+     （読了＝読了扱い・完全読破・視聴済）、積読と未購入はその名前のステータス、一覧はすべて。 */
+  const GROUP_TABS = [['読了', '読了'], ['読書中', '読書中'], ['積読', '積読'], ['未購入', '未購入'], ['all', '一覧']];
+  function inGroupTab(it, tab) {
+    if (tab === 'all') return true;
+    if (tab === '読了' || tab === '読書中') return groupOf(it) === tab;
+    return it.status === tab;
+  }
+
   /* 絞り込み。f = { kind, q, status, storage, publisher, tag, needsCheck, budget } */
   function filterItems(items, f) {
     f = f || {};
@@ -40,6 +49,7 @@
     return items.filter(it => {
       if (it.removed) return false;
       if (f.kind && (it.kind || 'Book') !== f.kind) return false;
+      if (f.group && f.group !== 'all' && !inGroupTab(it, f.group)) return false;
       if (f.status && it.status !== f.status) return false;
       if (f.storage && it.storage_place !== f.storage) return false;
       if (f.publisher && it.publisher !== f.publisher) return false;
@@ -193,7 +203,7 @@
 
   return {
     KINDS, KIND_LABEL, STATUS_GROUPS, DEFAULT_STATUS_GROUP, FIELD_LABEL, SORTS,
-    isoDay, norm, groupOf, filterItems, sortItems, countByKind, countBy, monthly, yearly,
+    isoDay, norm, groupOf, GROUP_TABS, inGroupTab, filterItems, sortItems, countByKind, countBy, monthly, yearly,
     amazonKey, findDuplicate, findQueued, bestOption, diff, insertMark, fmtTime,
   };
 });

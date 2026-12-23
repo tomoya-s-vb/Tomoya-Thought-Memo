@@ -19,7 +19,9 @@ const ITEM_COLS = 'id,kind,title,authors,isbn,publisher,published_year,url,statu
 let uid = null;
 let items = [], byId = new Map(), options = [];
 let syncInfo = { notion_connected: null, state: null };
-const prefs = Object.assign({ kind: 'Book', sort: 'acquired_desc', layout: 'grid', statsKind: 'Book' }, readJSON(PREF_KEY, {}));
+const prefs = Object.assign({ kind: 'Book', group: 'all', sort: 'acquired_desc', layout: 'grid', statsKind: 'Book' }, readJSON(PREF_KEY, {}));
+const PIN_KEY = 'booksPins';          // ピン留め（上の段に出す読書中の本）。正は Supabase の book_pins、端末にも控え
+let pins = new Set(readJSON(PIN_KEY, []));
 const filt = { q: '', status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '', needsCheck: false };
 let shown = 90;
 let coverUrls = readJSON(COVER_KEY, {});
@@ -113,6 +115,7 @@ async function loadAll(forceFull) {
     if (e2) throw e2;
     setItems(list); options = o || [];
     saveCache();
+    await loadPins();
     renderAll();
   } catch (e) {
     toast('読み込めませんでした：' + (e.message || e));
@@ -167,6 +170,29 @@ $('inbox-area').onclick = async e => {
     inbox = inbox.map(r => r.id === data.id ? data : r); renderInbox(); toast('明日の朝にもう一度登録します');
   }
 };
+
+/* ── ピン留め ── */
+async function loadPins() {
+  const { data, error } = await sb.from('book_pins').select('page_id');
+  if (error) return;   // 表がまだなければ、この端末の控えだけで動く
+  const server = new Set(data.map(r => r.page_id));
+  // 表ができる前にこの端末で付けたピンは、表に移す
+  const onlyLocal = [...pins].filter(id => !server.has(id));
+  if (onlyLocal.length && !readJSON(PIN_KEY + 'Moved', false)) {
+    const { error: e2 } = await sb.from('book_pins').upsert(onlyLocal.map(page_id => ({ page_id })), { onConflict: 'page_id' });
+    if (!e2) { onlyLocal.forEach(id => server.add(id)); writeJSON(PIN_KEY + 'Moved', true); }
+  }
+  pins = server; writeJSON(PIN_KEY, [...pins]);
+}
+async function togglePin(id) {
+  const on = !pins.has(id);
+  if (on) pins.add(id); else pins.delete(id);
+  writeJSON(PIN_KEY, [...pins]);
+  renderShelf(); if (detailId === id) renderDetail();
+  const r = on ? await sb.from('book_pins').upsert({ page_id: id }, { onConflict: 'page_id' })
+               : await sb.from('book_pins').delete().eq('page_id', id);
+  if (r.error) toast('この端末にだけ覚えました（ほかの端末には出ません）');
+}
 
 async function refreshOne(id) {
   const { data } = await sb.from('book_items').select(ITEM_COLS).eq('id', id).maybeSingle();
@@ -285,7 +311,8 @@ function renderFilters() {
 
 function renderShelf() {
   // 読書中の列
-  const reading = items.filter(i => i.status === '読書中' || (i.status_group === '読書中'));
+  // 上の段：読書中の本のうち、ピン留めしたものだけ
+  const reading = items.filter(i => pins.has(i.id) && B.groupOf(i) === '読書中');
   $('reading').hidden = !reading.length;
   $('reading-row').innerHTML = reading.sort((a, b) => (b.notion_edited_at || '').localeCompare(a.notion_edited_at || ''))
     .map(it => `<button class="book" data-notes="${esc(it.id)}">${coverHtml(it)}<span class="t">${esc(it.title)}</span></button>`).join('');
@@ -296,7 +323,10 @@ function renderShelf() {
   renderFilters();
   document.querySelectorAll('#layout-seg button').forEach(b => b.classList.toggle('on', b.dataset.l === prefs.layout));
 
-  const list = B.sortItems(B.filterItems(items, { ...filt, kind: prefs.kind }), prefs.sort);
+  // 読了・読書中・積読・未購入・一覧（件数は今の種別の中で）
+  const inKindAll = items.filter(i => (i.kind || 'Book') === prefs.kind);
+  $('group-tabs').innerHTML = B.GROUP_TABS.map(([k, label]) => `<button data-group="${esc(k)}" class="${k === prefs.group ? 'on' : ''}">${esc(label)}<span class="n">${inKindAll.filter(i => B.inGroupTab(i, k)).length}</span></button>`).join('');
+  const list = B.sortItems(B.filterItems(items, { ...filt, kind: prefs.kind, group: prefs.group }), prefs.sort);
   $('count').textContent = `${list.length}件` + (filt.q && filt.textIds && filt.textIds.size ? '（本文・読書メモの中も探しました）' : '');
   const area = $('shelf-area');
   if (!items.length) {
@@ -322,6 +352,11 @@ function renderShelf() {
   signCovers();
 }
 
+$('group-tabs').onclick = e => {
+  const b = e.target.closest('[data-group]'); if (!b) return;
+  prefs.group = b.dataset.group; savePrefs(); shown = 90;
+  renderShelf();
+};
 $('kind-tabs').onclick = e => {
   const b = e.target.closest('[data-kind]'); if (!b) return;
   prefs.kind = b.dataset.kind; savePrefs(); shown = 90;
@@ -422,6 +457,7 @@ function renderDetail() {
     <div class="detail-actions">
       <button class="primary" id="d-notes">読書メモを書く</button>
       <button class="ghost" id="d-edit">編集</button>
+      ${B.groupOf(it) === '読書中' || pins.has(it.id) ? `<button class="ghost pin-btn${pins.has(it.id) ? ' on' : ''}" id="d-pin">${pins.has(it.id) ? 'ピン留めを外す' : '上にピン留め'}</button>` : ''}
       ${it.url ? `<a class="ghost" href="${esc(it.url)}" target="_blank" rel="noopener">${/amazon|amzn/.test(it.url) ? 'Amazonを開く' : 'リンクを開く'}</a>` : ''}
       ${it.notion_url ? `<a class="ghost" href="${esc(it.notion_url)}" target="_blank" rel="noopener">Notionで開く</a>` : ''}
     </div>
@@ -444,6 +480,7 @@ function renderDetail() {
     </table></div>
     <div class="card"><h3>本文（Notionから）</h3><div class="blocks" id="d-blocks"><span class="muted">読み込み中…</span></div></div>`;
   $('d-edit').onclick = () => renderEdit(it);
+  const pb = $('d-pin'); if (pb) pb.onclick = () => togglePin(it.id);
   $('d-notes').onclick = () => window.BooksNotes.open(it.id);
   $('detail-body').querySelectorAll('[data-open]').forEach(b => b.onclick = () => openDetail(b.dataset.open));
   signCovers();

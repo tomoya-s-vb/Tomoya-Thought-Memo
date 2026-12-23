@@ -17,10 +17,10 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="books.css?v=4">
+<link rel="stylesheet" href="books.css?v=5">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="books-core.js?v=4"></script>
-<script src="books-add.js?v=4"></script>
+<script src="books-core.js?v=5"></script>
+<script src="books-add.js?v=5"></script>
 </head>
 <body>
 
@@ -54,14 +54,15 @@
 
     <section class="view show" id="view-shelf">
       <div class="reading" id="reading" hidden>
-        <span class="lbl-mono">読書中 ・ 表紙を押すと読書メモ</span>
+        <span class="lbl-mono">読書中（ピン留め） ・ 表紙を押すと読書メモ</span>
         <div class="reading-row" id="reading-row" style="margin-top:8px"></div>
       </div>
-      <div class="kind-tabs" id="kind-tabs"></div>
       <div class="toolbar">
-        <input type="search" id="q" placeholder="書名・著者・出版社・Tag で検索" enterkeyhint="search" autocomplete="off">
+        <input type="search" id="q" placeholder="書名・著者・本文・読書メモで検索" enterkeyhint="search" autocomplete="off">
         <button class="ghost" id="filter-btn">絞り込み</button>
       </div>
+      <div class="kind-tabs" id="group-tabs"></div>
+      <div class="kind-tabs small" id="kind-tabs"></div>
       <div class="filters" id="filters" hidden>
         <select id="f-domain"></select>
         <select id="f-status"></select>
@@ -125,7 +126,7 @@
 
 <div id="toast"></div>
 
-<script src="books-notes.js?v=4"></script>
-<script src="books-app.js?v=4"></script>
+<script src="books-notes.js?v=5"></script>
+<script src="books-app.js?v=5"></script>
 </body>
 </html>
