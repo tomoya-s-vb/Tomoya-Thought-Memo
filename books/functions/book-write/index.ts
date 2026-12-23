@@ -87,6 +87,9 @@ Deno.serve(async (req) => {
         } else notes.push('表紙の画像を取れませんでした')
       }
 
+      // 表紙が入らなかった本は、要確認（表紙なし）を付けておく。翌朝の定時処理が表紙を埋める
+      if (!coverForProp && !it.needs_check) { it.needs_check = true; it.needs_check_reason = '表紙なし' }
+
       const props = changesToProps(it)
       if (coverForProp) props['表紙'] = { files: [{ type: 'file_upload', file_upload: { id: coverForProp }, name: `${it.isbn || 'cover'}.${img!.ext}` }] }
 
