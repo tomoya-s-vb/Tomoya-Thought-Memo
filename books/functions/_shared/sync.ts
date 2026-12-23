@@ -251,7 +251,9 @@ export async function syncBodies(db: SupabaseClient, owner: string, budgetMs = 6
         await db.from('book_items').update({ body_text: text, body_synced_at: r.notion_edited_at }).eq('id', r.id)
         done++
       } catch (e) {
-        if (e instanceof NotionError && e.status === 404) await db.from('book_items').update({ body_text: null, body_synced_at: r.notion_edited_at }).eq('id', r.id)
+        // 読めなかったページも「この更新までは試した」と記録し、毎回やり直さない（次に Notion で更新されたら読み直す）
+        const gone = e instanceof NotionError && e.status === 404
+        await db.from('book_items').update({ ...(gone ? { body_text: null } : {}), body_synced_at: r.notion_edited_at }).eq('id', r.id)
         failed++
       }
     }
