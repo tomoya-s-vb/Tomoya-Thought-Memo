@@ -7,13 +7,15 @@
 //     { mode: 'full' }              全件を照らし合わせる（全件取り直しボタン・毎晩）
 //     { mode: 'page', id }          1冊だけ取り直す
 //     { mode: 'covers' }            表紙の取り込みの続き（全件取り直しで残った分）
+//     { mode: 'backlog' }           表紙と検索用の本文の取り込みの続き（15分ごとの定時実行・全件取り直しの続き）
 //     { mode: 'body', id }          ページの本文を読む（詳細画面）
-//   返すもの：取り直した冊数、隠した冊数、表紙の残り、かかった時間
+//   返すもの：取り直した冊数、書き換えた冊数、隠した冊数、表紙と本文の残り、かかった時間
+//   表紙は縮小するので CPU を使う。1回で縮める枚数は syncCovers の上限（8枚）まで。
 // verify_jwt は false で配置し、中で本人か定時実行かを確かめる。
 import { admin, isCron, json, corsHeaders, requireOwner, ownerId } from '../_shared/common.ts'
 import { errorBody, hasToken, listChildren } from '../_shared/notion.ts'
 import { normId, simplifyBlocks } from '../_shared/map.ts'
-import { saveState, syncCovers, syncDelta, syncFull, syncOnePage } from '../_shared/sync.ts'
+import { saveState, syncBodies, syncCovers, syncDelta, syncFull, syncOnePage } from '../_shared/sync.ts'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
@@ -50,23 +52,26 @@ Deno.serve(async (req) => {
       return json({ item, ...covers, ms: Date.now() - started })
     }
 
-    if (mode === 'covers') {
-      const covers = await syncCovers(db, owner, left() - 10000)
-      return json({ ...covers, ms: Date.now() - started })
+    if (mode === 'covers' || mode === 'backlog') {
+      const covers = await syncCovers(db, owner, Math.min(60000, left() - 40000), undefined, { retryFailed: mode === 'covers' })
+      const bodies = await syncBodies(db, owner, left() - 10000)
+      return json({ ...covers, ...bodies, ms: Date.now() - started })
     }
 
     if (mode === 'full') {
       const r = await syncFull(db, owner)
-      const covers = await syncCovers(db, owner, left() - 15000)
-      const result = { mode: 'full', ...r, ...covers, ms: Date.now() - started, by: cron ? 'cron' : 'site', at: new Date().toISOString() }
+      const covers = await syncCovers(db, owner, Math.min(40000, left() - 45000), undefined, { retryFailed: true })
+      const bodies = await syncBodies(db, owner, left() - 15000)
+      const result = { mode: 'full', ...r, ...covers, ...bodies, ms: Date.now() - started, by: cron ? 'cron' : 'site', at: new Date().toISOString() }
       await saveState(db, owner, { last_full_at: new Date().toISOString(), last_delta_at: new Date().toISOString(), last_result: result })
       return json(result)
     }
 
     // delta
     const r = await syncDelta(db, owner)
-    const covers = await syncCovers(db, owner, left() - 15000)
-    const result = { ...r, ...covers, ms: Date.now() - started, by: cron ? 'cron' : 'site', at: new Date().toISOString() }
+    const covers = await syncCovers(db, owner, 20000)
+    const bodies = await syncBodies(db, owner, 15000)
+    const result = { ...r, ...covers, ...bodies, ms: Date.now() - started, by: cron ? 'cron' : 'site', at: new Date().toISOString() }
     await saveState(db, owner, { last_delta_at: new Date().toISOString(), last_result: result, ...(r.mode === 'full' ? { last_full_at: new Date().toISOString() } : {}) })
     return json(result)
   } catch (e) {

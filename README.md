@@ -65,6 +65,8 @@ books/
   Notion のトークンは Supabase の Edge Function の Secrets（`NOTION_TOKEN`）にだけ置きます。
   Notion の連携（インテグレーション）は、インプットリストと「Tag_Domain」（大分類）の両方のデータベースにつないでください。
   ステータスを読了のグループに変えると、空の読了日にその日付が自動で入ります。
+  表紙は幅360pxに縮めて Storage に置きます（Notion の表紙は1200px前後で重いため）。検索用に Notion のページ本文の文字も写しに持ちます（画面には読み込まず、検索のときだけ使います）。
+  縮小と本文の取り込みは少しずつ進むので、15分ごとの定時実行（books-backlog）が続きを進めます。
   Amazon のリンクからの追加は `book_inbox`（登録待ち）に入り、毎朝の定期処理が Amazon を開いて Notion にページを作ります
   （Supabase のサーバーからは Amazon が読めないため）。
 - どのテーブルも RLS（行ごとの権限）で「ログイン中の本人の行だけ」読み書きできるようにしています。
@@ -78,7 +80,7 @@ books/
 1. `memo/sql/001_memo_schema.sql`
 2. `budget/sql/001_kb_schema.sql` から `009_payslips_utilities.sql` まで番号順（`007_reclassify_2026-12-05.sql` は既存データの修正なので、空のプロジェクトでは飛ばす）
 3. `study/sql/001_study_schema.sql`
-4. `books/sql/001_books_schema.sql`、`books/sql/002_books_cron.sql`（002 の URL は新しいプロジェクトのものに書き換える）、`books/sql/003_books_inbox.sql`、`books/sql/004_books_domain.sql`
+4. `books/sql/001_books_schema.sql`、`books/sql/002_books_cron.sql`（002 の URL は新しいプロジェクトのものに書き換える）、`books/sql/003_books_inbox.sql`、`books/sql/004_books_domain.sql`、`books/sql/005_books_perf.sql`
 
 本棚の Edge Function は `books/functions/` にあります。配置するときは、各関数の `index.ts` と `_shared/` をいっしょに配置します
 （いまの Supabase には、それぞれを `deno bundle` で1ファイルにまとめたものを置いています）。

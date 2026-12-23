@@ -49,8 +49,9 @@
       if (f.referrer && it.referrer !== f.referrer) return false;
       if (f.needsCheck && !it.needs_check) return false;
       if (q) {
-        const hay = norm([it.title, it.authors, it.publisher, it.isbn, (it.tags || []).join(' '), it.comment].join(' '));
-        if (!hay.includes(q)) return false;
+        const hay = norm([it.title, it.authors, it.publisher, it.isbn, (it.tags || []).join(' '), it.referrer, it.comment].join(' '));
+        // textIds：本文・読書メモで一致した本（サーバー側で探した結果）
+        if (!hay.includes(q) && !(f.textIds && f.textIds.has(it.id))) return false;
       }
       return true;
     });

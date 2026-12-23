@@ -9,9 +9,12 @@ const B = window.Books;
 const call = (name, body) => window.BooksAdd.call(sb, name, body);
 
 const CACHE_KEY = 'booksCache';        // 写しを端末にも置いて、開いた瞬間に本棚を出す
-const COVER_KEY = 'booksCoverUrls';    // 表紙の一時URL（7日）を端末に覚えておく
+const COVER_KEY = 'booksCoverUrls';    // 表紙の一時URL（30日）を端末に覚えておく。同じURLならブラウザに残った画像をそのまま使える
 const PREF_KEY = 'booksPrefs';         // 開いていたタブ・並べ方など
-const COVER_TTL = 7 * 24 * 3600;
+const COVER_TTL = 30 * 24 * 3600;
+const COVER_RENEW = 2 * 24 * 3600;     // 期限まで2日を切ったら署名し直す
+// 画面で使う列だけを読む（本文の文字 body_text や Notion の一時URLは読まない）
+const ITEM_COLS = 'id,kind,title,authors,isbn,publisher,published_year,url,status,status_group,source_ids,tags,budget_source,storage_place,acquired_on,comment,needs_check,needs_check_reason,domain_ids,referrer,finished_on,cover_path,cover_key,notion_url,notion_created_at,notion_edited_at,removed,changed_at';
 
 let uid = null;
 let items = [], byId = new Map(), options = [];
@@ -48,7 +51,8 @@ function upsertLocal(item) {
   byId.set(item.id, merged);
   saveCache();
 }
-function saveCache() { writeJSON(CACHE_KEY, { items, options, at: new Date().toISOString() }); }
+function maxChanged() { return items.reduce((m, i) => (i.changed_at && i.changed_at > m ? i.changed_at : m), ''); }
+function saveCache() { writeJSON(CACHE_KEY, { items, options, at: new Date().toISOString(), changed: maxChanged() }); }
 
 /* ── ログイン（メモと同じアカウント） ── */
 async function doLogin() {
@@ -73,7 +77,7 @@ async function enterApp(user) {
   addUI = window.BooksAdd.mount($('add-root'), {
     sb, options: prop => opts(prop), items: () => items, inbox: () => inbox, toast,
     onCreated: item => { upsertLocal(item); renderAll(); showView('shelf'); openDetail(item.id); },
-    onQueued: row => { inbox = [row, ...inbox]; showView('shelf'); },
+    onQueued: row => { inbox = [row, ...inbox]; renderInbox(); },
     onOpenExisting: item => openDetail(item.id),
   });
   window.BooksNotes.init({ sb, call, toast, byId: id => byId.get(id), onPushed: id => refreshOne(id), sheetOpen, sheetClose });
@@ -85,18 +89,29 @@ async function enterApp(user) {
   if (add) { showView('add'); addUI.prefill(add); history.replaceState(null, '', location.pathname); }
 }
 
-async function loadAll() {
+/* 写しを読む。端末に控えがあれば、前回より後に変わった行（changed_at）だけを読んで足す。 */
+async function loadAll(forceFull) {
   try {
-    const all = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await sb.from('book_items').select('*').eq('removed', false).range(from, from + 999);
+    const since = !forceFull && items.length ? maxChanged() : '';
+    let list;
+    if (since) {
+      const { data, error } = await sb.from('book_items').select(ITEM_COLS).gt('changed_at', since).range(0, 999);
       if (error) throw error;
-      all.push(...data);
-      if (data.length < 1000) break;
+      const map = new Map(items.map(i => [i.id, i]));
+      for (const r of data) { if (r.removed) map.delete(r.id); else map.set(r.id, r); }
+      list = [...map.values()];
+    } else {
+      list = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await sb.from('book_items').select(ITEM_COLS).eq('removed', false).range(from, from + 999);
+        if (error) throw error;
+        list.push(...data);
+        if (data.length < 1000) break;
+      }
     }
-    const { data: o, error: e2 } = await sb.from('book_options').select('*');
+    const { data: o, error: e2 } = await sb.from('book_options').select('prop,name,color,grp,sort,ref_id');
     if (e2) throw e2;
-    setItems(all); options = o || [];
+    setItems(list); options = o || [];
     saveCache();
     renderAll();
   } catch (e) {
@@ -117,7 +132,7 @@ async function loadInbox() {
     inbox = data || [];
     // ページはできたのに写しにまだないもの（夜の取り込み前）は、1冊ずつ写しを読み直してみる
     for (const r of inbox.filter(r => r.status === 'done' && r.notion_page_id && !byId.has(r.notion_page_id))) await refreshOne(r.notion_page_id);
-    if (currentView === 'shelf') renderShelf();
+    renderInbox();
   } catch (e) { inbox = []; }
 }
 function renderInbox() {
@@ -154,7 +169,7 @@ $('inbox-area').onclick = async e => {
 };
 
 async function refreshOne(id) {
-  const { data } = await sb.from('book_items').select('*').eq('id', id).maybeSingle();
+  const { data } = await sb.from('book_items').select(ITEM_COLS).eq('id', id).maybeSingle();
   if (data) { upsertLocal(data); renderAll(); }
 }
 
@@ -180,6 +195,7 @@ function showView(v) {
   if (v === 'stats') renderStats();
   if (v === 'settings') renderSettings();
   if (v === 'shelf') renderShelf();
+  if (v === 'add') renderInbox();
   window.scrollTo(0, 0);
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => showView(b.dataset.view));
@@ -192,7 +208,7 @@ function renderAll() {
 /* ── 表紙 ── */
 function coverHtml(it, withFlag) {
   const c = it.cover_path ? coverUrls[it.cover_path] : null;
-  const ok = c && c.k === (it.cover_key || '') && c.exp > Date.now() / 1000 + 3600;
+  const ok = c && c.k === (it.cover_key || '') && c.exp > Date.now() / 1000 + COVER_RENEW;
   const ph = `<div class="ph"><b>${esc(it.title || '（無題）')}</b><span>${esc(it.authors)}</span></div>`;
   const img = it.cover_path
     ? `<img data-path="${esc(it.cover_path)}" data-k="${esc(it.cover_key || '')}" ${ok ? `src="${esc(c.u)}"` : ''} alt="" loading="lazy" decoding="async" onerror="this.remove()">`
@@ -202,14 +218,16 @@ function coverHtml(it, withFlag) {
 }
 
 // 表示した分の表紙の一時URLを、まとめて発行する
-let signing = false;
+let signing = false, signAgain = false;
 async function signCovers() {
-  if (signing) return;
+  // 署名している間に画面が描き直されたら、終わってからもう一度（新しく出た表紙を取りこぼさない）
+  if (signing) { signAgain = true; return; }
   const imgs = [...document.querySelectorAll('img[data-path]:not([src])')];
   const paths = [...new Set(imgs.map(i => i.dataset.path))];
   if (!paths.length) return;
   signing = true;
   try {
+    const keyOf = new Map(items.filter(x => x.cover_path).map(x => [x.cover_path, x.cover_key || '']));
     for (let i = 0; i < paths.length; i += 100) {
       const chunk = paths.slice(i, i + 100);
       const { data, error } = await sb.storage.from('book-covers').createSignedUrls(chunk, COVER_TTL);
@@ -217,8 +235,7 @@ async function signCovers() {
       const exp = Math.floor(Date.now() / 1000) + COVER_TTL;
       for (const r of data || []) {
         if (!r.signedUrl) continue;
-        const it = items.find(x => x.cover_path === r.path);
-        coverUrls[r.path] = { u: r.signedUrl, exp, k: it ? (it.cover_key || '') : '' };
+        coverUrls[r.path] = { u: r.signedUrl, exp, k: keyOf.get(r.path) || '' };
       }
     }
     // 古いものを捨てて保存
@@ -230,7 +247,10 @@ async function signCovers() {
       if (c) img.src = c.u;
     });
   } catch (e) { /* 表紙が出なくても本棚は使える */ }
-  finally { signing = false; }
+  finally {
+    signing = false;
+    if (signAgain) { signAgain = false; signCovers(); }
+  }
 }
 
 /* ── 本棚 ── */
@@ -264,7 +284,6 @@ function renderFilters() {
 }
 
 function renderShelf() {
-  renderInbox();
   // 読書中の列
   const reading = items.filter(i => i.status === '読書中' || (i.status_group === '読書中'));
   $('reading').hidden = !reading.length;
@@ -278,7 +297,7 @@ function renderShelf() {
   document.querySelectorAll('#layout-seg button').forEach(b => b.classList.toggle('on', b.dataset.l === prefs.layout));
 
   const list = B.sortItems(B.filterItems(items, { ...filt, kind: prefs.kind }), prefs.sort);
-  $('count').textContent = `${list.length}件`;
+  $('count').textContent = `${list.length}件` + (filt.q && filt.textIds && filt.textIds.size ? '（本文・読書メモの中も探しました）' : '');
   const area = $('shelf-area');
   if (!items.length) {
     area.innerHTML = `<div class="empty">本棚はまだ空です。<br>${syncInfo.notion_connected === false ? 'Notionとの接続を設定すると、インプットリストが写されます。' : '設定の「全件取り直し」でNotionから写せます。'}</div>`;
@@ -310,7 +329,27 @@ $('kind-tabs').onclick = e => {
   renderShelf();
 };
 let qT;
-$('q').oninput = () => { clearTimeout(qT); qT = setTimeout(() => { filt.q = $('q').value; shown = 90; renderShelf(); }, 150); };
+$('q').oninput = () => {
+  clearTimeout(qT);
+  qT = setTimeout(() => { filt.q = $('q').value; filt.textIds = null; shown = 90; renderShelf(); searchText(filt.q); }, 150);
+};
+/* 本文（Notionのページの文字）と読書メモの中も探す。文字はサーバー側にだけあるので、一致した本のidだけを受け取る。 */
+let textSeq = 0;
+async function searchText(q) {
+  q = (q || '').trim();
+  if (q.length < 2) return;
+  const seq = ++textSeq;
+  const pat = '%' + q.replace(/[\\%_]/g, m => '\\' + m) + '%';
+  try {
+    const [a, b] = await Promise.all([
+      sb.from('book_items').select('id').eq('removed', false).ilike('body_text', pat).limit(500),
+      sb.from('book_notes').select('page_id').ilike('body', pat).limit(500),
+    ]);
+    if (seq !== textSeq || filt.q.trim() !== q) return;   // 打ち直されていたら捨てる
+    filt.textIds = new Set([...(a.data || []).map(r => r.id), ...(b.data || []).map(r => r.page_id)]);
+    renderShelf();
+  } catch (e) { /* 本文での検索ができなくても、書名などでの検索は使える */ }
+}
 $('filter-btn').onclick = () => { $('filters').hidden = !$('filters').hidden; };
 [['f-status', 'status'], ['f-storage', 'storage'], ['f-publisher', 'publisher'], ['f-tag', 'tag'], ['f-budget', 'budget'], ['f-domain', 'domain'], ['f-referrer', 'referrer']].forEach(([id, k]) => {
   $(id).onchange = () => { filt[k] = $(id).value; shown = 90; renderShelf(); };
@@ -637,18 +676,19 @@ async function fullSync() {
     prog.textContent = 'Notionから全件を取り直しています…';
     let r = await call('book-sync', { mode: 'full' });
     if (r.error) { prog.textContent = r.message || r.error; return; }
-    prog.textContent = `${r.fetched}件を取り直しました。表紙の残り${r.covers_pending}件`;
-    // 表紙が残っていれば、なくなるまで続ける
+    prog.textContent = `${r.fetched}件を取り直しました。表紙の残り${r.covers_pending}件、本文の残り${r.bodies_pending || 0}件`;
+    // 表紙（縮小に時間がかかるので1回8枚まで）と検索用の本文が残っていれば、なくなるまで続ける。
+    // 画面を閉じても、15分ごとの定時実行が続きを進める。
     let guard = 0;
-    while (r.covers_pending > 0 && guard++ < 30) {
-      await loadAll();
+    while ((r.covers_pending > 0 || r.bodies_pending > 0) && guard++ < 120) {
+      if (guard % 5 === 0) await loadAll();
       r = await call('book-sync', { mode: 'covers' });
       if (r.error) break;
-      prog.textContent = `表紙を取り込んでいます…（残り${r.covers_pending}件）`;
-      if (!r.covers_done && r.covers_pending) break;
+      prog.textContent = `表紙と本文を取り込んでいます…（表紙の残り${r.covers_pending}件、本文の残り${r.bodies_pending}件）`;
+      if (!r.covers_done && !r.bodies_done) break;
     }
     prog.textContent = '全件取り直しが終わりました' + (r.covers_failed ? `（表紙を取れなかったもの${r.covers_failed}件）` : '');
-    await loadAll();
+    await loadAll(true);
     refreshStatus();
   } catch (e) { prog.textContent = '取り直せませんでした：' + e.message; }
   finally { btn.disabled = false; }

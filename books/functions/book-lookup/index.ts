@@ -66,37 +66,27 @@ Deno.serve(async (req) => {
     const draft: any = { url: amazonUrl || p.url || null, sources: {} as Record<string, string> }
     if (isbn13) { draft.isbn = isbn13; draft.sources.isbn = 'リンク' }
 
-    // 1. Amazon
+    // 書誌の取り寄せ：Amazon・openBD・国立国会図書館・Google Books を同時に問い合わせ、この順に優先して合わせる。
+    // Supabase のサーバーからは Amazon のページがたいてい読めないので、Amazon は短めに打ち切る（待ち時間を延ばさない）。
+    const text = async (u: string, ms: number) => { const r = await get(u, ms); return r.ok ? await r.text() : null }
+    const [amz, obd, ndl, gb] = await Promise.allSettled([
+      amazonUrl ? text(amazonUrl, 5000) : Promise.resolve(null),
+      isbn13 ? text(`https://api.openbd.jp/v1/get?isbn=${isbn13}`, 8000) : Promise.resolve(null),
+      isbn13 ? text(`https://ndlsearch.ndl.go.jp/api/opensearch?isbn=${isbn13}&cnt=1`, 8000) : Promise.resolve(null),
+      isbn13 ? text(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn13}`, 8000) : Promise.resolve(null),
+    ])
+    const ok = (r: PromiseSettledResult<string | null>) => (r.status === 'fulfilled' ? r.value : null)
     if (amazonUrl) {
-      try {
-        const res = await get(amazonUrl, 12000)
-        const html = await res.text()
-        if (res.ok && !looksBlocked(html)) merge(draft, parseAmazon(html), 'Amazon')
-        else notes.push('Amazonから読み取れなかったので、予備の書誌データを使いました')
-      } catch { notes.push('Amazonにつながらなかったので、予備の書誌データを使いました') }
+      const html = ok(amz)
+      if (html && !looksBlocked(html)) merge(draft, parseAmazon(html), 'Amazon')
+      else notes.push('Amazonから読み取れなかったので、ほかの書誌データを使いました')
     }
+    try { const t = ok(obd); if (t) merge(draft, parseOpenBD(JSON.parse(t)?.[0]), 'openBD') } catch { /* 次へ */ }
+    try { const t = ok(ndl); if (t) merge(draft, parseNdl(t), '国立国会図書館') } catch { /* 次へ */ }
+    try { const t = ok(gb); if (t) merge(draft, parseGoogleBooks(JSON.parse(t)), 'Google Books') } catch { /* 次へ */ }
     if (!isbn13 && draft.isbn) isbn13 = draft.isbn
 
     if (isbn13) {
-      // 2. openBD
-      try {
-        const res = await get(`https://api.openbd.jp/v1/get?isbn=${isbn13}`, 8000)
-        if (res.ok) { const arr = await res.json(); merge(draft, parseOpenBD(arr?.[0]), 'openBD') }
-      } catch { /* 次へ */ }
-      // 3. 国立国会図書館サーチ
-      if (!draft.title || !draft.publisher || !draft.published_year || !draft.authors) {
-        try {
-          const res = await get(`https://ndlsearch.ndl.go.jp/api/opensearch?isbn=${isbn13}&cnt=1`, 8000)
-          if (res.ok) merge(draft, parseNdl(await res.text()), '国立国会図書館')
-        } catch { /* 次へ */ }
-      }
-      // 4. Google Books
-      if (!draft.title || !draft.cover_url || !draft.description) {
-        try {
-          const res = await get(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn13}`, 8000)
-          if (res.ok) merge(draft, parseGoogleBooks(await res.json()), 'Google Books')
-        } catch { /* 次へ */ }
-      }
       // Amazon のページが読めなくても、ISBN-10 から Amazon の表紙画像は取れることが多い（ない本は小さな透明画像が返る）
       if (!draft.cover_url && asin && /^\d{9}[\dX]$/.test(asin)) {
         try {

@@ -1,8 +1,9 @@
 // 写しを Notion にそろえる部分（book-sync・book-write・book-webhook で共通）。
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { fetchImage } from './common.ts'
-import { getDataSource, getPage, NotionError, queryAll, updatePage } from './notion.ts'
-import { DEFAULT_STATUS_GROUP, DOMAIN_DATA_SOURCE_ID, domainPagesToOptions, isTemplate, jstDate, normId, pageToItem, schemaToOptions, statusGroupMap } from './map.ts'
+import { getDataSource, getPage, listChildren, NotionError, queryAll, updatePage } from './notion.ts'
+import { makeThumb } from './thumb.ts'
+import { blocksToText, DEFAULT_STATUS_GROUP, DOMAIN_DATA_SOURCE_ID, domainPagesToOptions, isTemplate, jstDate, normId, pageToItem, schemaToOptions, statusGroupMap } from './map.ts'
 
 export const BUCKET = 'book-covers'
 
@@ -19,15 +20,19 @@ export async function refreshOptions(db: SupabaseClient, owner: string): Promise
     console.log('Tag_Domain を読めませんでした', String((e as Error)?.message || e))
   }
   if (rows.length) {
-    const { error } = await db.from('book_options').upsert(rows, { onConflict: 'user_id,prop,name' })
-    if (error) throw error
-    // Notion で消えた選択肢は写しからも消す
-    const { data: have } = await db.from('book_options').select('prop,name').eq('user_id', owner)
-    const keep = new Set(rows.map((r) => r.prop + '\u0000' + r.name))
+    // 変わった選択肢だけ書き、Notion で消えた選択肢は写しからも消す
+    const { data: have } = await db.from('book_options').select('prop,name,color,grp,sort,ref_id').eq('user_id', owner)
+    const key = (r: any) => r.prop + '\u0000' + r.name
+    const sig = (r: any) => [r.color || '', r.grp || '', r.sort ?? '', r.ref_id || ''].join('\u0000')
+    const cur = new Map((have || []).map((r: any) => [key(r), sig(r)]))
+    const changed = rows.filter((r) => cur.get(key(r)) !== sig(r))
+    if (changed.length) {
+      const { error } = await db.from('book_options').upsert(changed, { onConflict: 'user_id,prop,name' })
+      if (error) throw error
+    }
+    const keep = new Set(rows.map(key))
     for (const r of have || []) {
-      if (!keep.has(r.prop + '\u0000' + r.name)) {
-        await db.from('book_options').delete().eq('user_id', owner).eq('prop', r.prop).eq('name', r.name)
-      }
+      if (!keep.has(key(r))) await db.from('book_options').delete().eq('user_id', owner).eq('prop', r.prop).eq('name', r.name)
     }
   }
   return statusGroupMap(ds)
@@ -65,7 +70,36 @@ export async function autoFinish(db: SupabaseClient, items: any[]) {
   }
 }
 
+// 写しの行と、Notion から作った行が同じか（synced_at などの記録用の列は比べない）
+const SKIP_COMPARE = new Set(['synced_at', 'user_id', 'cover_src_url'])   // 画像URLは取るたびに変わる一時URLなので比べない
+function sameValue(k: string, a: any, b: any): boolean {
+  const na = a === '' || a === undefined ? null : a, nb = b === '' || b === undefined ? null : b
+  if (na === null || nb === null) return na === nb
+  if (Array.isArray(na) || Array.isArray(nb)) return JSON.stringify(na || []) === JSON.stringify(nb || [])
+  if (k.endsWith('_at')) return new Date(na).getTime() === new Date(nb).getTime()
+  return String(na) === String(nb)
+}
+// 変わった本だけを書き込む（毎晩の全件取り直しで、全冊の行を書き直さないため）
+export async function upsertChanged(db: SupabaseClient, owner: string, items: any[]) {
+  if (!items.length) return 0
+  const cols = Object.keys(items[0]).filter((k) => !SKIP_COMPARE.has(k))
+  const have = new Map<string, any>()
+  const ids = items.map((i) => i.id)
+  for (let i = 0; i < ids.length; i += 300) {
+    const { data, error } = await db.from('book_items').select(cols.join(',')).eq('user_id', owner).in('id', ids.slice(i, i + 300))
+    if (error) throw error
+    for (const r of data || []) have.set((r as any).id, r)
+  }
+  const changed = items.filter((it) => {
+    const cur = have.get(it.id)
+    return !cur || cols.some((k) => !sameValue(k, cur[k], it[k]))
+  })
+  await upsertItems(db, changed)
+  return changed.length
+}
+
 export async function upsertItems(db: SupabaseClient, items: any[]) {
+  if (!items.length) return
   await autoFinish(db, items)
   for (let i = 0; i < items.length; i += 200) {
     const { error } = await db.from('book_items').upsert(items.slice(i, i + 200), { onConflict: 'id' })
@@ -102,14 +136,14 @@ export async function syncFull(db: SupabaseClient, owner: string) {
   const groups = await refreshOptions(db, owner)
   const pages = (await queryAll()).filter((p) => !isTemplate(p))
   const items = pages.map((p) => pageToItem(p, owner, groups))
-  await upsertItems(db, items)
+  const changed = await upsertChanged(db, owner, items)
   const seen = new Set(items.map((i) => i.id))
   const { data: rows } = await db.from('book_items').select('id,removed').eq('user_id', owner)
   const gone = (rows || []).filter((r) => !seen.has(r.id) && !r.removed).map((r) => r.id)
   for (let i = 0; i < gone.length; i += 100) {
     await db.from('book_items').update({ removed: true, synced_at: new Date().toISOString() }).in('id', gone.slice(i, i + 100))
   }
-  return { fetched: items.length, hidden: gone.length }
+  return { fetched: items.length, changed, hidden: gone.length }
 }
 
 // 差分：最終更新日時が写しの最新より新しいページだけ
@@ -122,22 +156,32 @@ export async function syncDelta(db: SupabaseClient, owner: string) {
   const since = new Date(new Date(last.notion_edited_at).getTime() - 3 * 60000).toISOString()
   const pages = (await queryAll({ timestamp: 'last_edited_time', last_edited_time: { on_or_after: since } })).filter((p) => !isTemplate(p))
   const items = pages.map((p) => pageToItem(p, owner, groups))
-  await upsertItems(db, items)
-  return { fetched: items.length, hidden: 0, mode: 'delta' }
+  const changed = await upsertChanged(db, owner, items)
+  return { fetched: items.length, changed, hidden: 0, mode: 'delta' }
 }
 
-// 表紙：Notion の表紙が変わった本だけ、画像を取ってきて Storage に置く。時間の予算を超えたら残りは次回。
-export async function syncCovers(db: SupabaseClient, owner: string, budgetMs = 90000, onlyIds?: string[]) {
+// 表紙：Notion の表紙が変わった本だけ、画像を取ってきて縮小版を Storage に置く。時間の予算か、縮小する枚数の上限を超えたら残りは次回。
+// 取れなかったものは cover_key に「x:」をつけて覚え、毎回やり直さない（retryFailed のときだけやり直す）。
+const COVER_CACHE = '2592000'   // ブラウザに30日置いてよい（表紙が変わればパスの署名が変わるので古いものは出ない）
+
+export async function syncCovers(db: SupabaseClient, owner: string, budgetMs = 90000, onlyIds?: string[], opts: { maxThumbs?: number; retryFailed?: boolean } = {}) {
   const started = Date.now()
-  let q = db.from('book_items').select('id,cover_src_key,cover_src_url,cover_key,cover_path,synced_at').eq('user_id', owner)
+  const maxThumbs = opts.maxThumbs ?? 8
+  let q = db.from('book_items').select('id,cover_src_key,cover_src_url,cover_key,cover_path,synced_at').eq('user_id', owner).eq('removed', false)
   if (onlyIds?.length) q = q.in('id', onlyIds.map(normId))
   const { data: rows, error } = await q
   if (error) throw error
-  const todo = (rows || []).filter((r) => (r.cover_src_key || null) !== (r.cover_key || null))
-  let done = 0, failed = 0
+  const todo = (rows || []).filter((r) => {
+    const want = r.cover_src_key || null, have = r.cover_key || null
+    if (want === have) return false
+    if (have && want && have === 'x:' + want) return !!opts.retryFailed || !!onlyIds?.length
+    return true
+  })
+  let done = 0, failed = 0, thumbs = 0
   const queue = [...todo]
+  const markFailed = (r: any) => db.from('book_items').update({ cover_key: 'x:' + r.cover_src_key }).eq('id', r.id)
   const worker = async () => {
-    while (queue.length && Date.now() - started < budgetMs) {
+    while (queue.length && Date.now() - started < budgetMs && thumbs < maxThumbs) {
       const r = queue.shift()!
       try {
         if (!r.cover_src_key) {
@@ -154,12 +198,12 @@ export async function syncCovers(db: SupabaseClient, owner: string, budgetMs = 9
           url = item?.cover_src_url || null
           if (!item || item.cover_src_key !== r.cover_src_key) r.cover_src_key = item?.cover_src_key || null
         }
-        if (!url) { failed++; continue }
+        if (!url || !r.cover_src_key) { failed++; if (r.cover_src_key) await markFailed(r); continue }
         const img = await fetchImage(url)
-        if (!img) { failed++; continue }
-        const path = `${owner}/${r.id}.${img.ext}`
-        const up = await db.storage.from(BUCKET).upload(path, img.bytes, { contentType: img.type, upsert: true, cacheControl: '604800' })
-        if (up.error) { failed++; continue }
+        if (!img) { failed++; await markFailed(r); continue }
+        thumbs++
+        const path = await storeCover(db, owner, r.id, img)
+        if (!path) { failed++; continue }
         if (r.cover_path && r.cover_path !== path) await db.storage.from(BUCKET).remove([r.cover_path])
         await db.from('book_items').update({ cover_path: path, cover_key: r.cover_src_key }).eq('id', r.id)
         done++
@@ -168,17 +212,52 @@ export async function syncCovers(db: SupabaseClient, owner: string, budgetMs = 9
       }
     }
   }
-  await Promise.all([worker(), worker(), worker(), worker(), worker()])
+  await Promise.all([worker(), worker(), worker()])
   return { covers_done: done, covers_failed: failed, covers_pending: queue.length }
+}
+
+// 縮小版（縮められない形式なら元の画像）を Storage に置き、パスを返す
+async function storeCover(db: SupabaseClient, owner: string, id: string, img: { bytes: Uint8Array; type: string; ext: string }) {
+  const small = (await makeThumb(img.bytes)) || img
+  const path = `${owner}/${normId(id)}.${small.ext}`
+  const up = await db.storage.from(BUCKET).upload(path, small.bytes, { contentType: small.type, upsert: true, cacheControl: COVER_CACHE })
+  return up.error ? null : path
 }
 
 // 表紙の画像そのものを（追加したときなど）すぐ Storage に置く
 export async function putCover(db: SupabaseClient, owner: string, id: string, img: { bytes: Uint8Array; type: string; ext: string }, key: string | null) {
-  const path = `${owner}/${normId(id)}.${img.ext}`
-  const up = await db.storage.from(BUCKET).upload(path, img.bytes, { contentType: img.type, upsert: true, cacheControl: '604800' })
-  if (up.error) return null
+  const path = await storeCover(db, owner, id, img)
+  if (!path) return null
   await db.from('book_items').update({ cover_path: path, cover_key: key }).eq('id', normId(id))
   return path
+}
+
+// 本文の文字（検索用）：Notion で更新されたページの本文を読み、book_items.body_text に入れる。時間の予算を超えたら残りは次回。
+// 読書メモ（🌟内容メモ）や紹介文を含むページ全体の文字。画面の本文表示は詳細を開いたときに Notion から直接読む。
+const BODY_MAX = 30000
+export async function syncBodies(db: SupabaseClient, owner: string, budgetMs = 60000) {
+  const started = Date.now()
+  const { data: rows, error } = await db.from('book_items').select('id,notion_edited_at,body_synced_at').eq('user_id', owner).eq('removed', false)
+  if (error) throw error
+  const todo = (rows || []).filter((r) => r.notion_edited_at && (!r.body_synced_at || new Date(r.body_synced_at) < new Date(r.notion_edited_at)))
+  const queue = [...todo]
+  let done = 0, failed = 0
+  const worker = async () => {
+    while (queue.length && Date.now() - started < budgetMs) {
+      const r = queue.shift()!
+      try {
+        const blocks = await listChildren(r.id, 2)
+        const text = blocksToText(blocks).slice(0, BODY_MAX)
+        await db.from('book_items').update({ body_text: text, body_synced_at: r.notion_edited_at }).eq('id', r.id)
+        done++
+      } catch (e) {
+        if (e instanceof NotionError && e.status === 404) await db.from('book_items').update({ body_text: null, body_synced_at: r.notion_edited_at }).eq('id', r.id)
+        failed++
+      }
+    }
+  }
+  await Promise.all([worker(), worker()])   // Notion は1秒に3回ほどまでなので2本で
+  return { bodies_done: done, bodies_failed: failed, bodies_pending: queue.length }
 }
 
 export async function saveState(db: SupabaseClient, owner: string, patch: Record<string, unknown>) {
