@@ -1,6 +1,6 @@
 # Tomoya Thought Memo
 
-智也が自分用に作っている3つのウェブアプリです。GitHub Pages で公開しています。
+智也が自分用に作っている4つのウェブアプリです。GitHub Pages で公開しています。
 スマホのホーム画面に追加して使う前提で、それぞれ「本体」と「クイック入力」の2ページがあります。
 
 | アプリ | 内容 | 本体 | クイック入力 |
@@ -8,6 +8,7 @@
 | Tomoya Memo（memo/） | メモ。フォルダ・タグ・添付・ゴミ箱。日記の下書きもここに書く | [memo/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/memo/) | [memo/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/memo/quick.html) |
 | Tomoya Budget（budget/） | 家計簿。明細の取り込み・分類・集計・グラフ、給与明細とインフラ | [budget/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/budget/) | [budget/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/budget/quick.html) |
 | Tomoya Study（study/） | 毎日の学習の記録 | [study/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/study/) | [study/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/study/quick.html) |
+| Tomoya Books（books/） | 本棚。Notion のインプットリストを表紙で並べる。追加・編集・読書メモ・集計 | [books/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/books/) | [books/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/books/quick.html)（本を追加） |
 
 いちばん上の `index.html` と `quick.html` は、前の URL（memo がいちばん上にあったころ）から来た人を `memo/` に移すためだけのページです。
 
@@ -35,6 +36,17 @@ study/
   study-core.js          本体とクイック報告で共通の処理
   manifest*.json, icon-* ホーム画面用のアイコンと設定
   sql/                   データベースの設定（記録用の写し）
+books/
+  index.html             本体の画面（本棚・詳細・編集・追加・集計・設定）
+  quick.html             本を追加（Amazon のリンクか ISBN を貼る）
+  books.css              見た目（本体とクイック追加で共通）
+  books-core.js          絞り込み・並べ替え・集計など、画面に依存しない処理
+  books-app.js           本体の画面の処理
+  books-add.js           追加画面（本体とクイック追加で共通）
+  books-notes.js         読書メモ（自動保存して Notion の🌟内容メモに反映）
+  manifest*.json, icon-* ホーム画面用のアイコンと設定
+  sql/                   データベースの設定（001〜002、記録用の写し）
+  functions/             Supabase の Edge Function（book-sync・book-lookup・book-write・book-notes-push・book-webhook）
 ```
 
 ビルドの手順はありません。素の HTML と JavaScript だけで動きます。Supabase のライブラリは CDN（jsDelivr）から読み込んでいます。
@@ -47,6 +59,10 @@ study/
   - メモ: `notes`, `folders`, `trash`, `user_settings`、添付ファイルは Storage の `attachments`
   - 家計簿: `budget_` で始まるテーブル
   - 学習: `study_` で始まるテーブル
+  - 本棚: `book_` で始まるテーブル、表紙は Storage の `book-covers`（非公開）
+- 本棚だけは、正本が Notion のインプットリストです。`book_items` は表示を速くするための写しで、ブラウザからは読むだけ。
+  書き込み（追加・編集・読書メモの反映）は Edge Function が Notion に書き、写しを取り直します。
+  Notion のトークンは Supabase の Edge Function の Secrets（`NOTION_TOKEN`）にだけ置きます。
 - どのテーブルも RLS（行ごとの権限）で「ログイン中の本人の行だけ」読み書きできるようにしています。
 - ページに書いてあるのは公開用の鍵（publishable key）だけです。管理用の鍵（service_role など）はリポジトリに入れないでください。
 - 端末の中（localStorage）には、表示の設定や書きかけの下書きだけを置いています。
@@ -58,6 +74,12 @@ study/
 1. `memo/sql/001_memo_schema.sql`
 2. `budget/sql/001_kb_schema.sql` から `009_payslips_utilities.sql` まで番号順（`007_reclassify_2026-12-05.sql` は既存データの修正なので、空のプロジェクトでは飛ばす）
 3. `study/sql/001_study_schema.sql`
+4. `books/sql/001_books_schema.sql`、`books/sql/002_books_cron.sql`（002 の URL は新しいプロジェクトのものに書き換える）
+
+本棚の Edge Function は `books/functions/` にあります。配置するときは、各関数の `index.ts` と `_shared/` をいっしょに配置します
+（いまの Supabase には、それぞれを `deno bundle` で1ファイルにまとめたものを置いています）。
+`book-sync`・`book-lookup`・`book-notes-push`・`book-webhook` は verify_jwt を切って配置し、中で本人か（または定時実行の合言葉か）を確かめます。
+`book-write` は verify_jwt を入れたままにします。
 
 そのあと、各ページの中の Supabase の URL と公開用の鍵を、新しいプロジェクトのものに書き換えます。
 
