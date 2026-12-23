@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>本を追加</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="本を追加">
+<meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141412" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest-quick.json">
+<link rel="apple-touch-icon" href="icon-quick-180.png?v=1">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-quick-192.png?v=1">
+<link rel="preconnect" href="https://itvumfppblhirvbuynwt.supabase.co">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<!-- 文字の読み込みを待たずに入力画面を出す（ほかのクイック入力と同じやり方） -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="books.css?v=8">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="books-core.js?v=8"></script>
+<script src="books-add.js?v=8"></script>
+<style>
+  main { max-width: 560px; }
+  header .home { margin-left: auto; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="login-screen" class="hide">
+  <div id="login-box">
+    <h1>本を追加</h1>
+    <p>メモと同じアカウントでログイン</p>
+    <input id="login-email" type="email" placeholder="メールアドレス" autocomplete="username">
+    <input id="login-pass" type="password" placeholder="パスワード" autocomplete="current-password">
+    <button id="login-btn">ログイン</button>
+    <div id="login-err"></div>
+  </div>
+</div>
+
+<div id="app">
+  <header>
+    <h1>本を追加</h1>
+    <a class="ghost home" href="./index.html">本棚へ</a>
+  </header>
+  <main>
+    <div id="add-root"></div>
+    <div id="done"></div>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+/* 前回のログイン情報が端末にあれば、Supabase の確認を待たずに入力画面を出す */
+(function showAppEarly() {
+  try { if (localStorage.getItem('sb-itvumfppblhirvbuynwt-auth-token')) { document.getElementById('app').classList.add('show'); return; } } catch (e) {}
+  document.getElementById('login-screen').classList.remove('hide');
+})();
+</script>
+<script>
+/* Tomoya Books のクイック追加。Amazonのリンクか ISBN を貼って「取得」→ 足して「登録」で Notion にページができる。 */
+const SUPABASE_URL = 'https://itvumfppblhirvbuynwt.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_iOkh_MHaXukHHDHV8d8Shw__rwczL54';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 3000); }
+
+/* 選択肢と写しは本体と同じ端末の控え（booksCache）を使い、裏で最新を読む */
+let cache = {};
+try { cache = JSON.parse(localStorage.getItem('booksCache') || '{}'); } catch (e) {}
+let options = cache.options || [], items = cache.items || [], inbox = [];
+
+async function refresh() {
+  const [o, i, q] = await Promise.all([
+    sb.from('book_options').select('*'),
+    sb.from('book_items').select('id,title,authors,isbn,url,removed').eq('removed', false).range(0, 1999),
+    sb.from('book_inbox').select('id,input,url,isbn,title_hint,status').eq('status', 'pending'),
+  ]);
+  if (!o.error) options = o.data;
+  if (!i.error) items = i.data;
+  if (!q.error) inbox = q.data;
+}
+
+let ui = null;
+function start() {
+  $('login-screen').classList.add('hide');
+  $('app').classList.add('show');
+  ui = window.BooksAdd.mount($('add-root'), {
+    sb, toast, items: () => items, inbox: () => inbox,
+    onQueued: row => {
+      inbox = [row, ...inbox];
+      $('done').innerHTML = `<div class="banner good">「${esc(row.title_hint || row.url || row.input)}」を登録待ちに入れました。明日の朝までにNotionに登録されます。<a href="./index.html">本棚で見る</a></div>`;
+    },
+    options: prop => options.filter(o => o.prop === prop).sort((a, b) => a.sort - b.sort),
+    onCreated: item => {
+      items = [item, ...items];
+      $('done').innerHTML = `<div class="banner good">「${esc(item.title)}」を登録しました。<a href="./index.html">本棚で見る</a></div>`;
+    },
+  });
+  refresh();
+  const add = new URLSearchParams(location.search).get('add') || new URLSearchParams(location.search).get('url') || new URLSearchParams(location.search).get('text');
+  if (add) ui.prefill(add);
+}
+
+async function doLogin() {
+  const { error } = await sb.auth.signInWithPassword({ email: $('login-email').value.trim(), password: $('login-pass').value });
+  if (error) { $('login-err').textContent = 'ログインできませんでした: ' + error.message; return; }
+  start();
+}
+$('login-btn').onclick = doLogin;
+$('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+
+(async () => {
+  const { data } = await sb.auth.getSession();
+  if (data.session) start();
+  else { $('app').classList.remove('show'); $('login-screen').classList.remove('hide'); }
+})();
+</script>
+</body>
+</html>
