@@ -431,7 +431,7 @@ function openDetail(id) {
   detailId = id;
   if ($('detail-sheet').hidden) sheetOpen('detail-sheet');
   renderDetail();
-  $('detail-sheet').scrollTop = 0;
+  $('detail-sheet').scrollTop = 0; $('detail-body').scrollTop = 0;   // PC のポップアップでは中身の側がスクロールする
 }
 
 function propRow(label, html) { return html ? `<tr><th>${esc(label)}</th><td>${html}</td></tr>` : ''; }

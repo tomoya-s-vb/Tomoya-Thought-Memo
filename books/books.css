@@ -130,12 +130,14 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
 .sheet-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 10px; padding-top: env(safe-area-inset-top); height: calc(50px + env(safe-area-inset-top)); }
 .sheet-head .ttl { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sheet-body { padding: 16px 16px calc(40px + env(safe-area-inset-bottom)); max-width: 720px; margin: 0 auto; }
-/* PC（幅が広く、マウスで操作する画面）では、本の詳細を元の画面の上に重ねて開く。外側を押すと閉じる */
+/* PC（幅が広く、マウスで操作する画面）では、本の詳細を元の画面の上に重ねて開く。外側を押すと閉じる。
+   パネルの高さを画面に収め、タイトルの帯はパネルの上に置いたまま、中身だけをパネルの中でスクロールする */
 @media (min-width: 900px) and (hover: hover) and (pointer: fine) {
-  #detail-sheet { background: rgba(0,0,0,.45); padding: 5vh 20px; }
-  #detail-sheet .sheet-panel { max-width: 760px; margin: 0 auto 5vh; background: var(--bg); border-radius: 12px; overflow: clip; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
-  #detail-sheet .sheet-head { padding-top: 0; height: 50px; }
-  #detail-sheet .sheet-body { padding-bottom: 28px; }
+  #detail-sheet { background: rgba(0,0,0,.45); padding: 5vh 20px; overflow: hidden; display: flex; align-items: flex-start; justify-content: center; }
+  #detail-sheet[hidden] { display: none; }
+  #detail-sheet .sheet-panel { width: 100%; max-width: 760px; max-height: 90vh; display: flex; flex-direction: column; background: var(--bg); border-radius: 12px; overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+  #detail-sheet .sheet-head { position: static; flex: none; padding-top: 0; height: 50px; }
+  #detail-sheet .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; max-width: none; margin: 0; padding-bottom: 28px; }
 }
 .detail-top { display: flex; gap: 16px; margin-bottom: 16px; }
 .detail-top .cover { width: 120px; flex: none; }
