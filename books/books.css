@@ -80,6 +80,14 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
 .reading-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
 .reading-row::-webkit-scrollbar { display: none; }
 .reading-row .book { width: 74px; flex: none; }
+/* PC では、ピン留めした本も下の本棚と同じ大きさのマス目で並べる */
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  .reading-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px 12px; overflow: visible; }
+  .reading-row .book { width: auto; }
+  .reading-row .cover .ph { padding: 7px 6px; }
+  .reading-row .cover .ph b { font-size: 10.5px; -webkit-line-clamp: 5; }
+  .reading-row .cover .ph span { font-size: 9.5px; }
+}
 
 /* 種別のタブ */
 .kind-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-bottom: 10px; }
