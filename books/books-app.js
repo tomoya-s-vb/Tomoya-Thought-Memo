@@ -20,6 +20,7 @@ let uid = null;
 let items = [], byId = new Map(), options = [];
 let syncInfo = { notion_connected: null, state: null };
 const prefs = Object.assign({ kind: 'Book', group: 'all', sort: 'acquired_desc', layout: 'grid', statsKind: 'Book' }, readJSON(PREF_KEY, {}));
+if (prefs.layout !== 'list') prefs.layout = 'grid';   // 以前の「段」の並べ方は廃止したので表紙の並びに戻す
 const PIN_KEY = 'booksPins';          // ピン留め（上の段に出す読書中の本）。正は Supabase の book_pins、端末にも控え
 let pins = new Set(readJSON(PIN_KEY, []));
 const filt = { q: '', status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '', needsCheck: false };
@@ -335,20 +336,14 @@ function renderShelf() {
   }
   if (!list.length) { area.innerHTML = '<div class="empty">条件に合うものがありません</div>'; return; }
   const book = it => `<button class="book" data-id="${esc(it.id)}">${coverHtml(it, true)}<span class="t">${esc(it.title)}</span><span class="a">${esc(it.authors)}</span></button>`;
-  if (prefs.layout === 'bands') {
-    area.innerHTML = B.STATUS_GROUPS.slice().reverse().concat([]).map(g => {
-      const inG = list.filter(i => B.groupOf(i) === g);
-      if (!inG.length) return '';
-      return `<div class="shelf-band"><span class="lbl-mono">${esc(g)}　${inG.length}</span><div class="shelf">${inG.slice(0, shown).map(book).join('')}</div></div>`;
-    }).join('');
-  } else if (prefs.layout === 'list') {
+  if (prefs.layout === 'list') {
     area.innerHTML = `<div class="list">${list.slice(0, shown).map(it => `<button class="row" data-id="${esc(it.id)}">${coverHtml(it, true)}
       <span style="min-width:0"><div class="t">${esc(it.title)}</div><div class="a">${esc([it.authors, it.publisher, it.published_year].filter(Boolean).join(' ・ '))}</div>
       <div class="a"><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${groupColor(B.groupOf(it))};margin-right:5px"></span>${esc(it.status || '')}${it.acquired_on ? ' ・ ' + esc(it.acquired_on) : ''}</div></span></button>`).join('')}</div>`;
   } else {
     area.innerHTML = `<div class="shelf">${list.slice(0, shown).map(book).join('')}</div>`;
   }
-  if (list.length > shown && prefs.layout !== 'bands') area.insertAdjacentHTML('beforeend', `<button class="ghost more" id="more-btn">もっと見る（残り${list.length - shown}件）</button>`);
+  if (list.length > shown) area.insertAdjacentHTML('beforeend', `<button class="ghost more" id="more-btn">もっと見る（残り${list.length - shown}件）</button>`);
   signCovers();
 }
 

@@ -108,8 +108,6 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
 .shelf .cover .ph { padding: 7px 6px; }
 .shelf .cover .ph b { font-size: 10.5px; -webkit-line-clamp: 5; }
 .shelf .cover .ph span { font-size: 9.5px; }
-.shelf-band { margin-bottom: 18px; }
-.shelf-band > .lbl-mono { display: block; margin-bottom: 8px; }
 .book { background: none; border: none; text-align: left; display: flex; flex-direction: column; gap: 5px; min-width: 0; color: var(--text); }
 .cover { position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: 4px; overflow: hidden; background: var(--soft); box-shadow: 0 1px 2px rgba(0,0,0,.12), 0 2px 8px rgba(0,0,0,.06); }
 .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
