@@ -74,41 +74,27 @@ Deno.serve(async (req) => {
         if (dup) return json({ duplicate: dup, message: 'すでに本棚にあります' })
       }
 
-      // 表紙：表紙プロパティと本文の2か所に入れる（Notion のファイルアップロードは1回の添付に1つ使う）
+      // 表紙：Notion の表紙プロパティにだけ、取ってきた大きい画像を入れる（本文には入れない）。
+      // サイトの表示用には、下の putCover が幅360pxの縮小版を Storage に置く。
       let img: Awaited<ReturnType<typeof fetchImage>> = null
-      let coverForProp: string | null = null, coverForBody: string | null = null
+      let coverForProp: string | null = null
       const notes: string[] = []
       if (body.cover_url) {
         try { img = await fetchImage(String(body.cover_url)) } catch { img = null }
         if (img) {
-          const name = `${it.isbn || 'cover'}.${img.ext}`
-          try {
-            coverForProp = await uploadFile(img.bytes, name, img.type)
-            coverForBody = await uploadFile(img.bytes, name, img.type)
-          } catch { notes.push('表紙をNotionに保存できませんでした') }
+          try { coverForProp = await uploadFile(img.bytes, `${it.isbn || 'cover'}.${img.ext}`, img.type) }
+          catch { notes.push('表紙をNotionに保存できませんでした') }
         } else notes.push('表紙の画像を取れませんでした')
       }
 
       const props = changesToProps(it)
       if (coverForProp) props['表紙'] = { files: [{ type: 'file_upload', file_upload: { id: coverForProp }, name: `${it.isbn || 'cover'}.${img!.ext}` }] }
 
-      // 本文は Book テンプレートと同じ形：🌟Webページ記載（左に紹介文、右に表紙）と🌟内容メモ
-      const desc = String(body.description || '').trim()
-      const descBlocks = (desc ? desc.split(/\n{2,}/) : ['']).slice(0, 40)
-        .map((para) => ({ object: 'block', type: 'paragraph', paragraph: { rich_text: richText(para) } }))
-      const children: any[] = [{ object: 'block', type: 'heading_3', heading_3: { rich_text: richText('🌟Webページ記載') } }]
-      if (coverForBody) {
-        children.push({
-          object: 'block', type: 'column_list', column_list: {
-            children: [
-              { object: 'block', type: 'column', column: { children: descBlocks } },
-              { object: 'block', type: 'column', column: { children: [{ object: 'block', type: 'image', image: { type: 'file_upload', file_upload: { id: coverForBody } } }] } },
-            ],
-          },
-        })
-      } else children.push(...descBlocks)
-      children.push({ object: 'block', type: 'heading_3', heading_3: { rich_text: richText('🌟内容メモ') } })
-      children.push({ object: 'block', type: 'paragraph', paragraph: { rich_text: [] } })
+      // 本文は🌟内容メモから始める（紹介文と表紙の🌟Webページ記載は入れない）
+      const children: any[] = [
+        { object: 'block', type: 'heading_3', heading_3: { rich_text: richText('🌟内容メモ') } },
+        { object: 'block', type: 'paragraph', paragraph: { rich_text: [] } },
+      ]
 
       const page = await createPage({ parent: { type: 'data_source_id', data_source_id: DATA_SOURCE_ID }, properties: props, children })
       const item = pageToItem(page, owner, groups)

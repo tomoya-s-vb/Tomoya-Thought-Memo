@@ -130,7 +130,6 @@
             <input type="search" class="tag-q" placeholder="Tagをさがす" style="margin:4px 0 6px">
             <div class="chips tag-chips"></div></div>
           <label class="f">購入・保存の理由・一言感想<textarea data-f="comment"></textarea></label>
-          <label class="f">紹介文（本文の🌟Webページ記載に入ります）${src('description')}<textarea data-f="description" style="min-height:120px">${esc(draft.description)}</textarea></label>
           ${queue ? '<div class="muted">「登録待ちに入れる」と、明日の朝までにAmazonの書誌・表紙・紹介文でNotionにページができます。空欄はAmazonの内容で埋め、ここで選んだステータスなどはそのまま使います。</div>' : ''}
           <div class="form-actions">
             <button class="ghost add-clear">やめる</button>

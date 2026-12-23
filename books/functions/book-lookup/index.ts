@@ -87,14 +87,17 @@ Deno.serve(async (req) => {
     if (!isbn13 && draft.isbn) isbn13 = draft.isbn
 
     if (isbn13) {
-      // Amazon のページが読めなくても、ISBN-10 から Amazon の表紙画像は取れることが多い（ない本は小さな透明画像が返る）
-      if (!draft.cover_url && asin && /^\d{9}[\dX]$/.test(asin)) {
-        try {
-          const u = `https://m.media-amazon.com/images/P/${asin}.09.LZZZZZZZ.jpg`
-          const res = await fetch(u, { signal: AbortSignal.timeout(6000) })
-          const buf = res.ok ? await res.arrayBuffer() : new ArrayBuffer(0)
-          if (buf.byteLength > 2000) { draft.cover_url = u; draft.sources.cover_url = 'Amazon' }
-        } catch { /* 次へ */ }
+      // 表紙：Amazon の大きい書影（長辺1500px前後）を最優先にする。openBD などの書影は小さく、Notion に置くと粗く見えるため。
+      // ない本は 1px の透明画像が返るので、大きさで見分ける。Amazon のページから取れた表紙はそのまま使う。
+      if (draft.sources.cover_url !== 'Amazon' && asin && /^\d{9}[\dX]$/.test(asin)) {
+        for (const size of ['_SCRMZZZZZZ_', 'LZZZZZZZ']) {
+          try {
+            const u = `https://m.media-amazon.com/images/P/${asin}.09.${size}.jpg`
+            const res = await fetch(u, { signal: AbortSignal.timeout(6000) })
+            const buf = res.ok ? await res.arrayBuffer() : new ArrayBuffer(0)
+            if (buf.byteLength > 2000) { draft.cover_url = u; draft.sources.cover_url = 'Amazon'; break }
+          } catch { /* 次へ */ }
+        }
       }
       // 表紙の最後の手：国立国会図書館の書影
       if (!draft.cover_url) {
@@ -109,7 +112,7 @@ Deno.serve(async (req) => {
       notes.push('Kindle版などISBNのない商品なので、足りない項目は手で入れてください')
     }
 
-    const fields = ['title', 'authors', 'publisher', 'published_year', 'isbn', 'description', 'cover_url']
+    const fields = ['title', 'authors', 'publisher', 'published_year', 'isbn', 'cover_url']
     const missing = fields.filter((f) => draft[f] == null || draft[f] === '')
     const { sources, kindle, ...rest } = draft
     return json({ draft: rest, sources, missing, kindle: !!kindle, asin, notes })
