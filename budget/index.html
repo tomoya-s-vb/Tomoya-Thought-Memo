@@ -80,6 +80,10 @@ nav button.active { background: var(--text); color: var(--bg); }
 .ghost { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
 a.ghost { color: var(--text); text-decoration: none; font-size: 13px; white-space: nowrap; }
 .ghost:hover { background: var(--soft); }
+/* 本体とクイック入力を行き来するボタン。クイック入力の「← ホーム」と同じ大きさ・同じ位置（ヘッダーの左上） */
+.switch-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; height: 40px; min-width: 9.4em; padding: 0 14px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--soft); color: var(--text); font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.switch-btn:hover, .switch-btn:active { background: var(--border); }
 .primary { background: var(--text); color: var(--bg); border: none; border-radius: 6px; padding: 8px 14px; }
 .primary:disabled { opacity: .4; cursor: default; }
 main { padding: 20px; max-width: 1280px; margin: 0 auto; }
@@ -454,6 +458,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
 
 <div id="app">
   <header>
+    <a class="switch-btn" href="quick.html" title="1件ずつ手入力する画面">＋ クイック入力</a>
     <h1>Tomoya Budget</h1>
     <nav>
       <button data-view="dash" onclick="showView('dash')">ダッシュボード</button>
@@ -468,7 +473,6 @@ label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13
     </nav>
     <div class="hdr-right">
       <span id="user-email"></span>
-      <a class="ghost" href="quick.html" title="1件ずつ手入力するページ（ホーム画面に追加して使えます）">＋ クイック入力</a>
       <div class="menu-wrap">
         <button class="ghost" onclick="toggleBackupMenu(event)">バックアップ</button>
         <div class="menu" id="backup-menu">
@@ -796,7 +800,9 @@ function recentCutoff() {
   const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - RECENT_MONTHS);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
 }
+let loadedAt = 0; // 最後に読み込みを始めた時刻（クイック入力から戻ったときに、読み直すかどうかの目安）
 async function loadAll({ first = false } = {}) {
+  const startedAt = Date.now();
   const recentOnly = first && !fullLoaded;
   if (recentOnly) recentFrom = recentCutoff();
   const [cats, rs, ts, st, im, stl] = await Promise.all([
@@ -810,6 +816,7 @@ async function loadAll({ first = false } = {}) {
   ]);
   categories = cats; rules = rs; txs = ts; imports = im; settlements = stl;
   if (!recentOnly) fullLoaded = true;
+  loadedAt = startedAt;
   settings = st.data || { data: {} };
   catById = new Map(categories.map(c => [c.id, c]));
   catIndex = Budget.buildCatIndex(categories);
@@ -1983,6 +1990,15 @@ async function processInbox() {
 // 開いたままのアプリに戻ってきたときも、新しく届いた分を取り込む（1分に1回まで）
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && uid && Date.now() - inboxCheckedAt > 60000) processInbox().then(() => { if (view === 'import') renderAuPayBox(); });
+});
+
+// クイック入力の「← ホーム」で戻ってきたとき、前の画面がそのまま出る（ブラウザが覚えている）ことがある。
+// その間にクイック入力で保存・取り消しをしていたら、明細を読み直す
+window.addEventListener('pageshow', e => {
+  if (!e.persisted || !uid) return;
+  let t = 0;
+  try { t = Number(localStorage.getItem('budgetQuickSavedAt') || 0); } catch (_) {}
+  if (t > loadedAt) loadAll().catch(err => toast('読み込みに失敗しました: ' + (err.message || err)));
 });
 
 /* 連携の状態と、Gmail に置くスクリプト（鍵入り）を出す */

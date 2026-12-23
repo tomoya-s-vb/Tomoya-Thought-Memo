@@ -88,9 +88,11 @@ async function enterApp(user) {
   await loadAll();
   loadInbox();
   refreshStatus();
-  // ほかのアプリの「共有」などから ?add=URL で開いたとき
-  const add = new URLSearchParams(location.search).get('add');
+  // ほかのアプリの「共有」などから ?add=URL で開いたとき。?view=add は追加タブを開くだけ（前のクイック追加 quick.html から移ってきたとき）
+  const qs = new URLSearchParams(location.search);
+  const add = qs.get('add');
   if (add) { showView('add'); addUI.prefill(add); history.replaceState(null, '', location.pathname); }
+  else if (qs.get('view') === 'add') { showView('add'); history.replaceState(null, '', location.pathname); }
 }
 
 /* 写しを読む。端末に控えがあれば、前回より後に変わった行（changed_at）だけを読んで足す。 */

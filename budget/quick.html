@@ -6,12 +6,13 @@
 <title>クイック入力</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="クイック入力">
+<meta name="apple-mobile-web-app-title" content="Tomoya Budget">
 <meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141412" media="(prefers-color-scheme: dark)">
-<link rel="manifest" href="manifest-quick.json">
-<link rel="apple-touch-icon" href="icon-quick-180.png?v=5">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-quick-192.png?v=5">
+<!-- 本体（index.html）と同じアプリの1画面として扱う（クイック入力だけの別アプリにはしない） -->
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png?v=3">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=3">
 <link rel="preconnect" href="https://itvumfppblhirvbuynwt.supabase.co">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <!-- 文字の読み込みを待たずに入力画面を出す（クイックメモと同じやり方） -->
@@ -53,9 +54,13 @@ button { cursor: pointer; }
 #app { display: none; flex-direction: column; min-height: 100vh; min-height: 100dvh; max-width: 560px; margin: 0 auto;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 #app.show { display: flex; }
-#q-head { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 12px 18px; border-bottom: 1px solid var(--border);
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-#q-head h1 { font-size: 14px; font-weight: 500; }
+/* ヘッダーの余白は本体のスマホ表示と同じにして、「← ホーム」と本体の「＋ クイック入力」が同じ位置に来るようにする */
+#q-head { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 12px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 10px; }
+#q-head h1 { font-size: 14px; font-weight: 500; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.switch-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; height: 40px; min-width: 9.4em; padding: 0 14px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--soft); color: var(--text); font-size: 15px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.switch-btn:hover, .switch-btn:active { background: var(--border); }
 #q-save { padding: 8px 18px; border: none; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; flex-shrink: 0; }
 #q-save:disabled { opacity: .4; cursor: default; }
 #q-form { padding: 14px 18px 8px; display: flex; flex-direction: column; gap: 14px; }
@@ -109,7 +114,6 @@ button { cursor: pointer; }
 .r-amt.pos { color: var(--green); }
 .r-del { border: none; background: none; color: var(--text3); font-size: 15px; padding: 4px 6px; }
 .r-empty { font-size: 12px; color: var(--text3); font-family: var(--mono); padding: 8px 0; }
-#open-app { display: inline-block; margin-top: 14px; font-size: 12px; color: var(--text2); font-family: var(--mono); }
 </style>
 </head>
 <body>
@@ -127,7 +131,8 @@ button { cursor: pointer; }
 
 <div id="app">
   <div id="q-head">
-    <h1>$ クイック入力</h1>
+    <a class="switch-btn" id="go-home" href="./index.html" title="家計簿のホームに戻る">← ホーム</a>
+    <h1>クイック入力</h1>
     <button id="q-save" onclick="saveEntry()">保存</button>
   </div>
   <div id="q-form">
@@ -174,7 +179,6 @@ button { cursor: pointer; }
   <div id="recent">
     <h2>最近の手入力</h2>
     <div id="recent-list"><div class="r-empty">読み込み中…</div></div>
-    <a id="open-app" href="./index.html">Tomoya Budget を開く →</a>
   </div>
 </div>
 
@@ -411,6 +415,7 @@ async function deleteEntry(t) {
   if (!confirm(`「${t.content || '（内容なし）'} ${yen(t.amount)}」を取り消します。よろしいですか？`)) return;
   const { error } = await sb.from('budget_transactions').delete().eq('id', t.id).eq('source', 'manual');
   if (error) { setStatus('取り消せませんでした: ' + error.message, 'err'); return; }
+  markSaved();
   setStatus('取り消しました', 'ok');
   loadRecent();
 }
@@ -444,6 +449,16 @@ window.addEventListener('DOMContentLoaded', async () => {
   resolveAuthKnown();
 });
 
+/* 保存・取り消しをしたことを本体に知らせる（本体に戻ったとき、明細を読み直す目安） */
+function markSaved() { lsSet('budgetQuickSavedAt', String(Date.now())); }
+/* 「← ホーム」：本体から来たときは「戻る」で戻す（前の画面がそのまま出るので速い）。
+   ホーム画面のアイコンなどから直接開いたときは、本体を開く */
+$('go-home').addEventListener('click', e => {
+  try {
+    const ref = document.referrer ? new URL(document.referrer) : null;
+    if (ref && ref.origin === location.origin && /\/budget\/(index\.html)?$/.test(ref.pathname) && history.length > 1) { e.preventDefault(); history.back(); }
+  } catch (_) {}
+});
 function setStatus(msg, cls) { const el = $('q-status'); el.textContent = msg; el.className = cls || ''; }
 
 /* ── 保存 ── */
@@ -470,6 +485,7 @@ async function saveEntry() {
     const { error } = await sb.from('budget_transactions').insert(row);
     if (error) throw error;
     lsSet(PICK_KEY, row.account);
+    markSaved();
     // 次の入力に備えて、金額・内容・カテゴリ・メモを空にする（出金／入金・日付・口座はそのまま）
     $('q-amount').value = ''; $('q-content').value = ''; $('q-memo').value = '';
     state.catId = null; state.catPicked = false; state.accPicked = false;

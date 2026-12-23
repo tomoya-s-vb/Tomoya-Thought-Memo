@@ -1,14 +1,14 @@
 # Tomoya Thought Memo
 
 智也が自分用に作っている4つのウェブアプリです。GitHub Pages で公開しています。
-スマホのホーム画面に追加して使う前提で、それぞれ「本体」と「クイック入力」の2ページがあります。
+スマホのホーム画面に追加して使う前提です。メモと学習は「本体」と「クイック入力」を別々のアイコンにできます。家計簿のクイック入力は本体と同じアプリの1画面で、本の追加は本体の「追加」タブです。
 
 | アプリ | 内容 | 本体 | クイック入力 |
 | --- | --- | --- | --- |
 | Tomoya Memo（memo/） | メモ。フォルダ・タグ・添付・ゴミ箱。日記の下書きもここに書く | [memo/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/memo/) | [memo/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/memo/quick.html) |
-| Tomoya Budget（budget/） | 家計簿。明細の取り込み・分類・集計・グラフ、給与明細とインフラ | [budget/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/budget/) | [budget/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/budget/quick.html) |
+| Tomoya Budget（budget/） | 家計簿。明細の取り込み・分類・集計・グラフ、給与明細とインフラ | [budget/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/budget/) | [budget/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/budget/quick.html)（本体の左上「＋ クイック入力」から開く） |
 | Tomoya Study（study/） | 毎日の学習の記録 | [study/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/study/) | [study/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/study/quick.html) |
-| Tomoya Books（books/） | 本棚。Notion のインプットリストを表紙で並べる。追加・編集・読書メモ・集計 | [books/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/books/) | [books/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/books/quick.html)（本を追加） |
+| Tomoya Books（books/） | 本棚。Notion のインプットリストを表紙で並べる。追加・編集・読書メモ・集計 | [books/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/books/) | 本体の「追加」タブ（Amazon のリンクか ISBN を貼る） |
 
 いちばん上の `index.html` と `quick.html` は、前の URL（memo がいちばん上にあったころ）から来た人を `memo/` に移すためだけのページです。
 
@@ -26,8 +26,8 @@ budget/
   budget-core.js         読み込み・分類・集計の処理
   budget-records.js      明細の一覧と編集
   budget-charts.js       グラフ
-  quick.html             クイック入力
-  manifest*.json, icon-* ホーム画面用のアイコンと設定
+  quick.html             クイック入力（本体と同じアプリの1画面。左上の「← ホーム」と本体の「＋ クイック入力」で行き来する）
+  manifest.json, icon-*  ホーム画面用のアイコンと設定
   sql/                   データベースの設定（001〜009、記録用の写し）
   gas/aupay-mail.gs      au PAY の利用通知メールを家計簿に送る Google Apps Script
 study/
@@ -38,13 +38,13 @@ study/
   sql/                   データベースの設定（記録用の写し）
 books/
   index.html             本体の画面（本棚・詳細・編集・追加・集計・設定）
-  quick.html             本を追加（Amazon のリンクか ISBN を貼る）
-  books.css              見た目（本体とクイック追加で共通）
+  quick.html             前の「本を追加」アイコンから来た人を、本体の追加タブに移すだけのページ
+  books.css              見た目
   books-core.js          絞り込み・並べ替え・集計など、画面に依存しない処理
   books-app.js           本体の画面の処理
-  books-add.js           追加画面（本体とクイック追加で共通）
+  books-add.js           追加タブ
   books-notes.js         読書メモ（自動保存して Notion の🌟内容メモに反映）
-  manifest*.json, icon-* ホーム画面用のアイコンと設定
+  manifest.json, icon-*  ホーム画面用のアイコンと設定
   sql/                   データベースの設定（001〜002、記録用の写し）
   functions/             Supabase の Edge Function（book-sync・book-lookup・book-write・book-notes-push・book-webhook）
 ```
