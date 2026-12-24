@@ -28,6 +28,7 @@ export const FIELDS: Record<string, { prop: string; type: string }> = {
   needs_check_reason: { prop: '要確認の理由', type: 'rich_text' },
   domain_ids: { prop: 'Tag_Domain', type: 'relation' },
   referrer: { prop: '紹介元', type: 'select' },
+  nature: { prop: '本の性質', type: 'select' },
   finished_on: { prop: '読了日', type: 'date' },
 }
 export const COVER_PROP = '表紙'
@@ -35,7 +36,7 @@ export const COVER_PROP = '表紙'
 // 選択肢を写すプロパティ（写しの prop 名 → Notion のプロパティ名）
 export const OPTION_PROPS: Record<string, string> = {
   kind: '種別', status: 'ステータス', publisher: '出版社',
-  budget_source: '予算源', storage_place: '保管場所', tags: 'Tag', referrer: '紹介元',
+  budget_source: '予算源', storage_place: '保管場所', tags: 'Tag', referrer: '紹介元', nature: '本の性質',
 }
 
 export const STATUS_GROUPS = ['未着手', '読書中', '読了']
@@ -160,6 +161,7 @@ export function pageToItem(page: any, userId: string, groups: Record<string, str
     needs_check_reason: plain(p['要確認の理由']?.rich_text),
     domain_ids: (p['Tag_Domain']?.relation || []).map((r: any) => normId(r.id)),
     referrer: sel('紹介元'),
+    nature: sel('本の性質'),
     finished_on: jstDate(p['読了日']?.date?.start),
     cover_src_key: cover ? cover.key : null,
     cover_src_url: cover ? cover.url : null,

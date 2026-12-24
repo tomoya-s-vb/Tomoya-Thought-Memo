@@ -14,7 +14,7 @@ const PREF_KEY = 'booksPrefs';         // 開いていたタブ・並べ方な�
 const COVER_TTL = 30 * 24 * 3600;
 const COVER_RENEW = 2 * 24 * 3600;     // 期限まで2日を切ったら署名し直す
 // 画面で使う列だけを読む（本文の文字 body_text や Notion の一時URLは読まない）
-const ITEM_COLS = 'id,kind,title,authors,isbn,publisher,published_year,url,status,status_group,source_ids,tags,budget_source,storage_place,acquired_on,comment,needs_check,needs_check_reason,domain_ids,referrer,finished_on,cover_path,cover_key,notion_url,notion_created_at,notion_edited_at,removed,changed_at';
+const ITEM_COLS = 'id,kind,title,authors,isbn,publisher,published_year,url,status,status_group,source_ids,tags,budget_source,storage_place,acquired_on,comment,needs_check,needs_check_reason,domain_ids,referrer,nature,finished_on,cover_path,cover_key,notion_url,notion_created_at,notion_edited_at,removed,changed_at';
 
 let uid = null;
 let items = [], byId = new Map(), options = [];
@@ -24,7 +24,7 @@ if (prefs.layout !== 'list') prefs.layout = 'grid';
 prefs.group = 'all';   // 開いたときは、ステータスのタブを選ばない（すべての本）   // 以前の「段」の並べ方は廃止したので表紙の並びに戻す
 const PIN_KEY = 'booksPins';          // ピン留め（上の段に出す読書中の本）。正は Supabase の book_pins、端末にも控え
 let pins = new Set(readJSON(PIN_KEY, []));
-const filt = { q: '', status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '', needsCheck: false };
+const filt = { q: '', status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '', nature: '', needsCheck: false };
 let shown = 90;
 let coverUrls = readJSON(COVER_KEY, {});
 let addUI = null;
@@ -307,9 +307,10 @@ function renderFilters() {
   fillSelect($('f-tag'), 'Tag', order('tags', 'tags'), filt.tag);
   fillSelect($('f-budget'), '予算源', order('budget_source', 'budget_source'), filt.budget);
   fillSelect($('f-referrer'), '紹介元', order('referrer', 'referrer'), filt.referrer);
+  fillSelect($('f-nature'), '本の性質', order('nature', 'nature'), filt.nature);
   $('f-sort').innerHTML = Object.entries(B.SORTS).map(([k, s]) => `<option value="${k}"${k === prefs.sort ? ' selected' : ''}>並べ替え：${esc(s.label)}</option>`).join('');
   $('f-check').checked = filt.needsCheck;
-  const n = ['domain', 'status', 'storage', 'publisher', 'tag', 'budget', 'referrer'].filter(k => filt[k]).length + (filt.needsCheck ? 1 : 0);
+  const n = ['domain', 'nature', 'status', 'storage', 'publisher', 'tag', 'budget', 'referrer'].filter(k => filt[k]).length + (filt.needsCheck ? 1 : 0);
   $('filter-btn').textContent = n ? `絞り込み（${n}）` : '絞り込み';
 }
 
@@ -359,7 +360,7 @@ $('group-tabs').onclick = e => {
 $('kind-tabs').onclick = e => {
   const b = e.target.closest('[data-kind]'); if (!b) return;
   prefs.kind = b.dataset.kind; savePrefs(); shown = 90;
-  Object.assign(filt, { status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '' });
+  Object.assign(filt, { status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '', nature: '' });
   renderShelf();
 };
 let qT;
@@ -385,12 +386,12 @@ async function searchText(q) {
   } catch (e) { /* 本文での検索ができなくても、書名などでの検索は使える */ }
 }
 $('filter-btn').onclick = () => { $('filters').hidden = !$('filters').hidden; };
-[['f-status', 'status'], ['f-storage', 'storage'], ['f-publisher', 'publisher'], ['f-tag', 'tag'], ['f-budget', 'budget'], ['f-domain', 'domain'], ['f-referrer', 'referrer']].forEach(([id, k]) => {
+[['f-status', 'status'], ['f-storage', 'storage'], ['f-publisher', 'publisher'], ['f-tag', 'tag'], ['f-budget', 'budget'], ['f-domain', 'domain'], ['f-nature', 'nature'], ['f-referrer', 'referrer']].forEach(([id, k]) => {
   $(id).onchange = () => { filt[k] = $(id).value; shown = 90; renderShelf(); };
 });
 $('f-sort').onchange = () => { prefs.sort = $('f-sort').value; savePrefs(); renderShelf(); };
 $('f-check').onchange = () => { filt.needsCheck = $('f-check').checked; renderShelf(); };
-$('f-clear').onclick = () => { Object.assign(filt, { status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '', needsCheck: false }); renderShelf(); };
+$('f-clear').onclick = () => { Object.assign(filt, { status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '', nature: '', needsCheck: false }); renderShelf(); };
 $('layout-seg').onclick = e => { const b = e.target.closest('[data-l]'); if (!b) return; prefs.layout = b.dataset.l; savePrefs(); renderShelf(); };
 $('shelf-area').onclick = e => {
   if (e.target.id === 'more-btn') { shown += 120; renderShelf(); return; }
@@ -470,6 +471,7 @@ function renderDetail() {
       ${propRow('ステータス', esc(it.status))}
       ${propRow('読了日', esc(it.finished_on))}
       ${propRow('分類', esc(domainNames(it).join('、')))}
+      ${propRow('本の性質', esc(it.nature))}
       ${propRow('紹介元', esc(it.referrer))}
       ${propRow('保管場所', esc(it.storage_place))}
       ${propRow('予算源', esc(it.budget_source))}
@@ -528,7 +530,7 @@ function renderBlocks(blocks) {
 }
 
 /* ── 編集 ── */
-const EDIT_FIELDS = ['title', 'authors', 'kind', 'status', 'finished_on', 'storage_place', 'budget_source', 'publisher', 'published_year', 'isbn', 'url', 'acquired_on', 'domain_ids', 'referrer', 'tags', 'source_ids', 'comment', 'needs_check', 'needs_check_reason'];
+const EDIT_FIELDS = ['title', 'authors', 'kind', 'status', 'finished_on', 'storage_place', 'budget_source', 'publisher', 'published_year', 'isbn', 'url', 'acquired_on', 'domain_ids', 'nature', 'referrer', 'tags', 'source_ids', 'comment', 'needs_check', 'needs_check_reason'];
 
 function renderEdit(orig) {
   const it = JSON.parse(JSON.stringify(orig));
@@ -546,6 +548,7 @@ function renderEdit(orig) {
       <div class="two"><label class="f">読了日<input type="date" data-f="finished_on" value="${esc(it.finished_on)}"></label>
         <label class="f">分類<select data-x="domain"><option value="">（なし）</option>${opts('domain').map(o => `<option value="${esc(o.ref_id)}"${(it.domain_ids || [])[0] === o.ref_id ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label></div>
       <div class="two"><label class="f">保管場所${sel('storage_place', 'storage_place', true)}</label><label class="f">予算源${sel('budget_source', 'budget_source', true)}</label></div>
+      <label class="f">本の性質${sel('nature', 'nature', true)}</label>
       <label class="f">紹介元（要約動画などで知ったとき）${sel('referrer', 'referrer', true)}</label>
       <div class="two"><label class="f">出版社<input type="text" data-f="publisher" list="e-pubs" value="${esc(it.publisher)}"></label>
         <label class="f">出版年<input type="number" data-f="published_year" value="${esc(it.published_year)}" inputmode="numeric"></label></div>
