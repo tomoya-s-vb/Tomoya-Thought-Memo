@@ -57,6 +57,7 @@
       if (f.tag && !(it.tags || []).includes(f.tag)) return false;
       if (f.domain && !(it.domain_ids || []).includes(f.domain)) return false;   // 大分類（Tag_Domain のページid）
       if (f.referrer && it.referrer !== f.referrer) return false;
+      if (f.nature && it.nature !== f.nature) return false;   // 本の性質（一般書・専門書など）
       if (f.needsCheck && !it.needs_check) return false;
       if (q) {
         const hay = norm([it.title, it.authors, it.publisher, it.isbn, (it.tags || []).join(' '), it.referrer, it.comment].join(' '));
