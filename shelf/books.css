@@ -5,7 +5,9 @@
   --text: #1a1916; --text2: #6b6860; --text3: #a9a79f; --soft: #e8e6df;
   --green: #2d6a4f; --greenbg: #eaf4ee; --red: #9b2c2c; --redbg: #fdf0f0;
   --amber: #a9720b; --amberbg: #f8f0dd;
-  --mono: 'BIZ UDGothic', monospace; --sans: 'BIZ UDPGothic', 'Hiragino Sans', 'Yu Gothic', sans-serif;
+  /* 端末に入っているフォントを使う（メモ本体と同じ。外から読み込まない） */
+  --mono: 'BIZ UDGothic', ui-monospace, 'Osaka-Mono', 'MS Gothic', monospace;
+  --sans: 'BIZ UDPGothic', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Noto Sans CJK JP', 'Yu Gothic UI', Meiryo, sans-serif;
   --grid: #e7e7e7; --axis: #c2c2c2; --deemph: #c9c6bd;
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
   --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;

@@ -6,6 +6,31 @@
 
 ---
 
+## 進み具合（2026-12-25、作業ブランチ claude/epic-galileo-mrmavf。main は未反映）
+
+- 案1（README）: 済み。
+- 案4: 文字の読み込みをやめ、supabase-js を 2.121.0 に固定した（偽の Supabase で7ページの表示を確認。実際の CDN とログイン後の操作は未確認）。
+- 案4のデータベース: **未適用**（本番を変えるので、ユーザーの了承待ち）。流す SQL は下のとおり。適用したら各アプリの `sql/` に次の番号で記録する。
+
+```sql
+-- memo
+alter policy "individual access" on public.notes using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+alter policy "individual access" on public.trash using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+alter policy "individual access" on public.folders using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+alter policy "individual access" on public.user_settings using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+create index if not exists notes_folder_id_idx on public.notes (folder_id);
+create index if not exists notes_user_id_idx on public.notes (user_id);
+create index if not exists trash_user_id_idx on public.trash (user_id);
+create index if not exists folders_user_id_idx on public.folders (user_id);
+-- budget
+create index if not exists budget_imports_user_id_idx on public.budget_imports (user_id);
+create index if not exists budget_settlements_user_id_idx on public.budget_settlements (user_id);
+-- shelf
+create index if not exists book_pins_user_id_idx on public.book_pins (user_id);
+```
+
+---
+
 ## 1. 進め方の約束（ユーザーとの取り決め）
 
 - 返答は丁寧な日本語（敬語）で。専門用語はかみ砕いて説明する。
