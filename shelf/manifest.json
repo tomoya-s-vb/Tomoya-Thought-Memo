@@ -1,6 +1,6 @@
 {
-  "name": "Tomoya Books",
-  "short_name": "Tomoya Books",
+  "name": "Tomoya Shelf",
+  "short_name": "Tomoya Shelf",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
