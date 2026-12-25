@@ -28,7 +28,7 @@ budget/
   budget-charts.js       グラフ
   quick.html             クイック入力（本体と同じアプリの1画面。左上の「← ホーム」と本体の「＋ クイック入力」で行き来する）
   manifest.json, icon-*  ホーム画面用のアイコンと設定
-  sql/                   データベースの設定（001〜009、記録用の写し）
+  sql/                   データベースの設定（001〜010、記録用の写し）
   gas/aupay-mail.gs      au PAY の利用通知メールを家計簿に送る Google Apps Script
 study/
   index.html             本体
@@ -50,7 +50,7 @@ shelf/
   books-items.js         持ち物タブ（欲しい・持っている・手放した）
   books-movies.js        映画・舞台の登録画面
   manifest.json, icon-*  ホーム画面用のアイコンと設定
-  sql/                   データベースの設定（001〜009、記録用の写し）
+  sql/                   データベースの設定（001〜010、記録用の写し）
   functions/             Supabase の Edge Function（book-sync・book-lookup・book-write・book-notes-push・book-webhook・shop-sync・item-sync・movie-lookup。shop-lookup は試しただけで未使用）
 ```
 
@@ -85,10 +85,10 @@ shelf/
 
 `*/sql/` の SQL は、いまの Supabase の設定を書き写した記録です。新しいプロジェクトに作り直すときは、Supabase の SQL Editor で次の順に流します。
 
-1. `memo/sql/001_memo_schema.sql`、`memo/sql/002_trash_auto_cleanup.sql`（ゴミ箱の30日自動削除）
-2. `budget/sql/001_kb_schema.sql` から `009_payslips_utilities.sql` まで番号順（`007_reclassify_2026-12-05.sql` は既存データの修正なので、空のプロジェクトでは飛ばす）
+1. `memo/sql/001_memo_schema.sql`、`memo/sql/002_trash_auto_cleanup.sql`（ゴミ箱の30日自動削除）、`memo/sql/003_performance.sql`
+2. `budget/sql/001_kb_schema.sql` から `010_performance.sql` まで番号順（`007_reclassify_2026-12-05.sql` は既存データの修正なので、空のプロジェクトでは飛ばす）
 3. `study/sql/001_study_schema.sql`
-4. `shelf/sql/001_books_schema.sql`、`shelf/sql/002_books_cron.sql`（002 の URL は新しいプロジェクトのものに書き換える）、`shelf/sql/003_books_inbox.sql`、`shelf/sql/004_books_domain.sql`、`shelf/sql/005_books_perf.sql`、`shelf/sql/006_books_pins.sql`、`shelf/sql/007_books_nature.sql`、`shelf/sql/008_shops.sql`、`shelf/sql/009_items.sql`
+4. `shelf/sql/001_books_schema.sql`、`shelf/sql/002_books_cron.sql`（002 の URL は新しいプロジェクトのものに書き換える）、`shelf/sql/003_books_inbox.sql`、`shelf/sql/004_books_domain.sql`、`shelf/sql/005_books_perf.sql`、`shelf/sql/006_books_pins.sql`、`shelf/sql/007_books_nature.sql`、`shelf/sql/008_shops.sql`、`shelf/sql/009_items.sql`、`shelf/sql/010_performance.sql`
 
 本棚の Edge Function は `shelf/functions/` にあります。配置するときは、各関数の `index.ts` と `_shared/` をいっしょに配置します
 （いまの Supabase には、それぞれを `deno bundle` で1ファイルにまとめたものを置いています）。
