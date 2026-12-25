@@ -6,7 +6,6 @@
    写真は本文の最初の画像の縮小版（book-covers バケットの <ユーザーid>/items/<ページid>.jpg）。
    BooksItems.init(ctx) で使う。ctx = { sb, call(name, body), toast(msg) } */
 (function (root) {
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
   const CACHE_KEY = 'itemsCache', OPT_KEY = 'itemsOptions', PHOTO_KEY = 'itemsPhotoUrls', LAST_KEY = 'itemsAddLast';
   const PHOTO_TTL = 30 * 24 * 3600;

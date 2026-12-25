@@ -15,39 +15,16 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=3">
 <link rel="preconnect" href="https://itvumfppblhirvbuynwt.supabase.co">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
+<script src="../common/app.js?v=1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js" defer></script>
+<link rel="stylesheet" href="../common/theme.css?v=1">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-:root {
-  --bg: #f5f4f0; --surface: #faf9f7; --border: #e2e0d8;
-  --text: #1a1916; --text2: #6b6860; --text3: #a9a79f; --soft: #e8e6df;
-  --green: #2d6a4f; --greenbg: #eaf4ee; --red: #9b2c2c; --redbg: #fdf0f0;
-  /* 端末に入っているフォントを使う（メモ本体と同じ。外から読み込まない） */
-  --mono: 'BIZ UDGothic', ui-monospace, 'Osaka-Mono', 'MS Gothic', monospace;
-  --sans: 'BIZ UDPGothic', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Noto Sans CJK JP', 'Yu Gothic UI', Meiryo, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #141412; --surface: #1c1b18; --border: #2e2c28;
-    --text: #f0ede6; --text2: #8a877e; --text3: #4a4844; --soft: #252320;
-    --green: #4ade80; --greenbg: #0d2e1a; --red: #f87171; --redbg: #2a0f0f;
-  }
-}
 html { -webkit-tap-highlight-color: transparent; }
 html, body { min-height: 100%; font-family: var(--sans), 'Hiragino Sans', 'Yu Gothic', sans-serif; background: var(--bg); color: var(--text); }
 button, input, select { font-family: inherit; color: var(--text); }
 button { cursor: pointer; }
 
-#login-screen { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
-  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
-#login-screen.hide { display: none; }
-#login-box { width: 100%; max-width: 300px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 28px 26px; }
-#login-box h1 { font-size: 16px; font-weight: 500; margin-bottom: 4px; }
-#login-box p { font-size: 12px; color: var(--text3); margin-bottom: 20px; font-family: var(--mono); }
-#login-box input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 16px; outline: none; margin-bottom: 10px; }
-#login-box input:focus { border-color: var(--text2); }
-#login-box button { width: 100%; padding: 10px; border: none; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; margin-top: 4px; }
-#login-err { font-size: 12px; color: var(--red); margin-top: 10px; font-family: var(--mono); min-height: 16px; }
 
 #app { display: none; flex-direction: column; min-height: 100vh; min-height: 100dvh; max-width: 560px; margin: 0 auto;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -185,7 +162,7 @@ button { cursor: pointer; }
    （クイックメモと同じ）。本当のログイン確認はあとで行い、だめならログイン画面に切り替える。 */
 (function showAppEarly() {
   try {
-    if (localStorage.getItem('sb-itvumfppblhirvbuynwt-auth-token')) {
+    if (localStorage.getItem(AUTH_TOKEN_KEY)) {
       document.getElementById('app').classList.add('show');
       if (!matchMedia('(pointer: coarse)').matches) document.getElementById('q-amount').focus();
       return;
@@ -199,8 +176,6 @@ button { cursor: pointer; }
 /* Tomoya Budget の手入力専用ページ。金額・内容・カテゴリ・日付・口座・メモを入れて「保存」すると、
    明細（budget_transactions、source='manual'）が1件増える。
    カテゴリ表と「内容 → よく使うカテゴリ・口座」の傾向は端末に覚えておき、起動直後から使えるようにする。 */
-const SUPABASE_URL = 'https://itvumfppblhirvbuynwt.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_iOkh_MHaXukHHDHV8d8Shw__rwczL54';
 const CACHE_KEY = 'budgetQuickCache';
 const PICK_KEY = 'budgetQuickLast';   // 前回の口座
 let sb = null, uid = null;
@@ -428,17 +403,15 @@ function showLogin() {
   $('login-screen').classList.remove('hide');
 }
 async function doLogin() {
-  const email = $('login-email').value.trim(), password = $('login-pass').value;
-  $('login-err').textContent = '';
-  const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  if (error) { $('login-err').textContent = 'ログインできませんでした: ' + error.message; return; }
+  const data = await signIn(sb);
+  if (!data) return;
   uid = data.user.id;
   showApp(); refreshCache().then(loadRecent);
 }
 $('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
 window.addEventListener('DOMContentLoaded', async () => {
-  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  sb = createSb();
   try {
     const { data: { session } } = await sb.auth.getSession();
     if (session) { uid = session.user.id; showApp(); loadRecent(); refreshCache().then(loadRecent); }

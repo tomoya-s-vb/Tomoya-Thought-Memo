@@ -10,7 +10,6 @@
      toast(msg), onCreated(item), onQueued(row), onOpenExisting(item)（なければ「開く」は出さない） } */
 (function (root) {
   const B = root.Books;
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const LAST_KEY = 'booksAddLast';   // 前回選んだステータス・保管場所・予算源を覚えておく
 
   /* Edge Function を呼ぶ。失敗したときは、関数が返した説明（message）を Error にして投げる。 */
