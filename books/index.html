@@ -17,12 +17,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="books.css?v=17">
+<link rel="stylesheet" href="books.css?v=18">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="books-core.js?v=17"></script>
 <script src="books-shops.js?v=15"></script>
+<script src="books-items.js?v=18"></script>
 <script src="books-movies.js?v=17"></script>
-<script src="books-add.js?v=17"></script>
+<script src="books-add.js?v=18"></script>
 </head>
 <body>
 
@@ -43,6 +44,7 @@
     <nav>
       <button data-view="shelf" class="active">本棚</button>
       <button data-view="shops">お店</button>
+      <button data-view="items">持ち物</button>
       <button data-view="add">追加</button>
       <button data-view="stats">集計</button>
       <button data-view="settings">設定</button>
@@ -90,6 +92,8 @@
 
     <section class="view" id="view-shops"><div id="shops-root"></div></section>
 
+    <section class="view" id="view-items"><div id="items-root"></div></section>
+
     <section class="view" id="view-add"><div id="add-root"></div><div id="inbox-area"></div></section>
 
     <section class="view" id="view-stats">
@@ -135,6 +139,6 @@
 <div id="toast"></div>
 
 <script src="books-notes.js?v=14"></script>
-<script src="books-app.js?v=17"></script>
+<script src="books-app.js?v=18"></script>
 </body>
 </html>
