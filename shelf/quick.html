@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tomoya Shelf</title>
+<!-- 本の追加は本体（index.html）の「追加」タブにまとめました。前の「本を追加」アイコンや、?add= ?url= ?text= 付きで開いたときも、
+     本体の追加タブに移る（リンクが付いていれば、そのまま貼った状態で開く）。 -->
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var v = q.get('add') || q.get('url') || q.get('text');
+  location.replace('index.html' + (v ? '?add=' + encodeURIComponent(v) : '?view=add'));
+})();
+</script>
+</head>
+<body style="font-family:sans-serif;padding:24px"><a href="index.html?view=add">本を追加する</a></body>
+</html>

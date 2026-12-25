@@ -8,7 +8,7 @@
 | Tomoya Memo（memo/） | メモ。フォルダ・タグ・添付・ゴミ箱。日記の下書きもここに書く | [memo/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/memo/) | [memo/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/memo/quick.html) |
 | Tomoya Budget（budget/） | 家計簿。明細の取り込み・分類・集計・グラフ、給与明細とインフラ | [budget/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/budget/) | [budget/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/budget/quick.html)（本体の左上「＋ クイック入力」から開く） |
 | Tomoya Study（study/） | 毎日の学習の記録 | [study/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/study/) | [study/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/study/quick.html) |
-| Tomoya Books（books/） | 本棚。Notion のインプットリストを表紙で並べる。追加・編集・読書メモ・集計 | [books/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/books/) | 本体の「追加」タブ（Amazon のリンクか ISBN を貼る） |
+| Tomoya Shelf（shelf/） | 本棚。Notion のインプットリストを表紙で並べる。お店・映画・持ち物のタブもある。追加・編集・読書メモ・集計（前の books/ を開いても shelf/ に移る） | [shelf/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/shelf/) | 本体の「追加」タブ（Amazon のリンクか ISBN を貼る） |
 
 いちばん上の `index.html` と `quick.html` は、前の URL（memo がいちばん上にあったころ）から来た人を `memo/` に移すためだけのページです。
 
@@ -37,6 +37,8 @@ study/
   manifest*.json, icon-* ホーム画面用のアイコンと設定
   sql/                   データベースの設定（記録用の写し）
 books/
+  index.html, quick.html 前の URL（ホーム画面のアイコンや共有メニュー）から来た人を shelf/ に移すだけのページ
+shelf/
   index.html             本体の画面（本棚・詳細・編集・追加・集計・設定）
   quick.html             前の「本を追加」アイコンから来た人を、本体の追加タブに移すだけのページ
   books.css              見た目
@@ -81,9 +83,9 @@ books/
 1. `memo/sql/001_memo_schema.sql`、`memo/sql/002_trash_auto_cleanup.sql`（ゴミ箱の30日自動削除）
 2. `budget/sql/001_kb_schema.sql` から `009_payslips_utilities.sql` まで番号順（`007_reclassify_2026-12-05.sql` は既存データの修正なので、空のプロジェクトでは飛ばす）
 3. `study/sql/001_study_schema.sql`
-4. `books/sql/001_books_schema.sql`、`books/sql/002_books_cron.sql`（002 の URL は新しいプロジェクトのものに書き換える）、`books/sql/003_books_inbox.sql`、`books/sql/004_books_domain.sql`、`books/sql/005_books_perf.sql`、`books/sql/006_books_pins.sql`
+4. `shelf/sql/001_books_schema.sql`、`shelf/sql/002_books_cron.sql`（002 の URL は新しいプロジェクトのものに書き換える）、`shelf/sql/003_books_inbox.sql`、`shelf/sql/004_books_domain.sql`、`shelf/sql/005_books_perf.sql`、`shelf/sql/006_books_pins.sql`
 
-本棚の Edge Function は `books/functions/` にあります。配置するときは、各関数の `index.ts` と `_shared/` をいっしょに配置します
+本棚の Edge Function は `shelf/functions/` にあります。配置するときは、各関数の `index.ts` と `_shared/` をいっしょに配置します
 （いまの Supabase には、それぞれを `deno bundle` で1ファイルにまとめたものを置いています）。
 `book-sync`・`book-lookup`・`book-notes-push`・`book-webhook` は verify_jwt を切って配置し、中で本人か（または定時実行の合言葉か）を確かめます。
 `book-write` は verify_jwt を入れたままにします。

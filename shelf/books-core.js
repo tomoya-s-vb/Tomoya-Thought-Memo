@@ -1,4 +1,4 @@
-/* Tomoya Books の計算部分（画面に依存しない）。ブラウザでは window.Books、node では require で使う。 */
+/* Tomoya Shelf の計算部分（画面に依存しない）。ブラウザでは window.Books、node では require で使う。 */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Books = factory();

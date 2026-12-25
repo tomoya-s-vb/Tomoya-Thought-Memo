@@ -1,4 +1,4 @@
-/* Tomoya Books の本体。本棚・詳細・編集・集計・設定。
+/* Tomoya Shelf の本体。本棚・詳細・編集・集計・設定。
    読むのは Supabase の写し（book_items など）から、書くのは Edge Function（book-write ほか）経由で Notion へ。 */
 const SUPABASE_URL = 'https://itvumfppblhirvbuynwt.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_iOkh_MHaXukHHDHV8d8Shw__rwczL54';
