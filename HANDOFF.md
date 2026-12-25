@@ -12,7 +12,7 @@
 - 案4: 文字の読み込みをやめ、supabase-js を 2.121.0 に固定した（偽の Supabase で7ページの表示を確認。実際の CDN とログイン後の操作は未確認）。
 - 案4のデータベース: 適用済み（2026-12-25、migration performance_rls_and_fk_indexes）。記録は `memo/sql/003`・`budget/sql/010`・`shelf/sql/010`。
 - 案2: 済み（main に反映済み）。`common/theme.css`（色・文字・ログイン画面）と `common/app.js`（接続先・ログイン・`esc`・`toast`）。偽の Supabase で変更前後の画面を比べ、ログイン後の画面が一致することを確認。実機は未確認。
-- 案3: 作業ブランチで済み（**main は未反映**）。`memo/`・`budget/` を CSS と役割ごとの JS に分けた。文の過不足がないこと（acorn で照合）、偽の Supabase で表示と起動を確認。実機は未確認。
+- 案3: 済み（main に反映済み）。`memo/`・`budget/` を CSS と役割ごとの JS に分けた。文の過不足がないこと（acorn で照合）、偽の Supabase で表示と起動を確認。実機は未確認。
 
 ---
 
