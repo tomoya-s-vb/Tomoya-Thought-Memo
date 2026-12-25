@@ -144,13 +144,18 @@ async function upsert(db: any, rows: any[]) {
 }
 
 /* ── 写真：本文の最初の画像 ── */
-async function firstImage(pageId: string): Promise<{ key: string; url: string } | null> {
-  const r = await notion(`/blocks/${pageId}/children?page_size=30`)
+// 段組み（column_list → column）の中の画像も探す（左の段の最初の画像を使う）
+async function firstImage(blockId: string, depth = 0): Promise<{ key: string; url: string } | null> {
+  const r = await notion(`/blocks/${blockId}/children?page_size=30`)
   for (const b of r.results || []) {
-    if (b.type !== 'image') continue
-    const im = b.image || {}
-    const url = im.type === 'file' ? im.file?.url : im.type === 'external' ? im.external?.url : null
-    if (url) return { key: `${b.id}:${b.last_edited_time}`, url }
+    if (b.type === 'image') {
+      const im = b.image || {}
+      const url = im.type === 'file' ? im.file?.url : im.type === 'external' ? im.external?.url : null
+      if (url) return { key: `${b.id}:${b.last_edited_time}`, url }
+    } else if ((b.type === 'column_list' || b.type === 'column') && b.has_children && depth < 2) {
+      const found = await firstImage(b.id, depth + 1)
+      if (found) return found
+    }
   }
   return null
 }
