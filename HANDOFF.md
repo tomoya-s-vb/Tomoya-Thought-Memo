@@ -6,6 +6,14 @@
 
 ---
 
+## 進み具合（2026-12-25、作業ブランチ claude/epic-galileo-mrmavf。main に反映済み）
+
+- 案1（README）: 済み。
+- 案4: 文字の読み込みをやめ、supabase-js を 2.121.0 に固定した（偽の Supabase で7ページの表示を確認。実際の CDN とログイン後の操作は未確認）。
+- 案4のデータベース: 適用済み（2026-12-25、migration performance_rls_and_fk_indexes）。記録は `memo/sql/003`・`budget/sql/010`・`shelf/sql/010`。
+
+---
+
 ## 1. 進め方の約束（ユーザーとの取り決め）
 
 - 返答は丁寧な日本語（敬語）で。専門用語はかみ砕いて説明する。

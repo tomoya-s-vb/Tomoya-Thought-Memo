@@ -28,7 +28,7 @@ budget/
   budget-charts.js       グラフ
   quick.html             クイック入力（本体と同じアプリの1画面。左上の「← ホーム」と本体の「＋ クイック入力」で行き来する）
   manifest.json, icon-*  ホーム画面用のアイコンと設定
-  sql/                   データベースの設定（001〜009、記録用の写し）
+  sql/                   データベースの設定（001〜010、記録用の写し）
   gas/aupay-mail.gs      au PAY の利用通知メールを家計簿に送る Google Apps Script
 study/
   index.html             本体
@@ -47,16 +47,19 @@ shelf/
   books-add.js           追加タブ
   books-notes.js         読書メモ（自動保存して Notion の🌟内容メモに反映）
   books-shops.js         お店タブ（行きたい店）と、追加に食べログのリンクを貼ったときの登録画面
+  books-items.js         持ち物タブ（欲しい・持っている・手放した）
+  books-movies.js        映画・舞台の登録画面
   manifest.json, icon-*  ホーム画面用のアイコンと設定
-  sql/                   データベースの設定（001〜002、記録用の写し）
-  functions/             Supabase の Edge Function（book-sync・book-lookup・book-write・book-notes-push・book-webhook・shop-sync。shop-lookup は試しただけで未使用）
+  sql/                   データベースの設定（001〜010、記録用の写し）
+  functions/             Supabase の Edge Function（book-sync・book-lookup・book-write・book-notes-push・book-webhook・shop-sync・item-sync・movie-lookup。shop-lookup は試しただけで未使用）
 ```
 
-ビルドの手順はありません。素の HTML と JavaScript だけで動きます。Supabase のライブラリは CDN（jsDelivr）から読み込んでいます。
+ビルドの手順はありません。素の HTML と JavaScript だけで動きます。Supabase のライブラリは CDN（jsDelivr）から、版を固定して読み込んでいます。版を上げるときは、全ページの番号をそろえて変えます。
+文字は端末に入っているフォントを使います。
 
 ## データの置き場所
 
-- 3つのアプリとも、同じ Supabase プロジェクト「Tomoya Thought Memo」にデータを置いています。
+- 4つのアプリとも、同じ Supabase プロジェクト「Tomoya Thought Memo」にデータを置いています。
 - ログインはメールとパスワード（Supabase Auth）です。
 - テーブルはアプリごとに分かれています。
   - メモ: `notes`, `folders`, `trash`, `user_settings`、添付ファイルは Storage の `attachments`
@@ -69,9 +72,11 @@ shelf/
   Notion の連携（インテグレーション）は、インプットリストと「Tag_Domain」（大分類）の両方のデータベースにつないでください。
   ステータスを読了のグループに変えると、空の読了日にその日付が自動で入ります。
   表紙は幅360pxに縮めて Storage に置きます（Notion の表紙は1200px前後で重いため）。検索用に Notion のページ本文の文字も写しに持ちます（画面には読み込まず、検索のときだけ使います）。
-  縮小と本文の取り込みは少しずつ進むので、15分ごとの定時実行（books-backlog）が続きを進めます。
+  縮小と本文の取り込みは少しずつ進むので、15分ごとの定時実行（books-backlog）が続きを進めます。この定時実行は、取り込みが終わると自動で止まります（今は止まっています）。
   Amazon のリンクからの追加は `book_inbox`（登録待ち）に入り、毎朝の定期処理が Amazon を開いて Notion にページを作ります
   （Supabase のサーバーからは Amazon が読めないため）。
+- 毎晩の定時処理（pg_cron、時刻は UTC）: `books-nightly-sync`（18:30）、`books-nightly-notes`（18:45）、`shops-nightly-sync`（18:50）、`memo-delete-old-trash`（19:00）、`items-nightly-sync`（19:10）
+- Supabase には、このリポジトリに中身がない Edge Function が2つあります: `claude-proxy`（メモの ✨ が使う）と `quick-capture`（リポジトリからは呼んでいない）。
 - どのテーブルも RLS（行ごとの権限）で「ログイン中の本人の行だけ」読み書きできるようにしています。
 - ページに書いてあるのは公開用の鍵（publishable key）だけです。管理用の鍵（service_role など）はリポジトリに入れないでください。
 - 端末の中（localStorage）には、表示の設定や書きかけの下書きだけを置いています。
@@ -80,14 +85,14 @@ shelf/
 
 `*/sql/` の SQL は、いまの Supabase の設定を書き写した記録です。新しいプロジェクトに作り直すときは、Supabase の SQL Editor で次の順に流します。
 
-1. `memo/sql/001_memo_schema.sql`、`memo/sql/002_trash_auto_cleanup.sql`（ゴミ箱の30日自動削除）
-2. `budget/sql/001_kb_schema.sql` から `009_payslips_utilities.sql` まで番号順（`007_reclassify_2026-12-05.sql` は既存データの修正なので、空のプロジェクトでは飛ばす）
+1. `memo/sql/001_memo_schema.sql`、`memo/sql/002_trash_auto_cleanup.sql`（ゴミ箱の30日自動削除）、`memo/sql/003_performance.sql`
+2. `budget/sql/001_kb_schema.sql` から `010_performance.sql` まで番号順（`007_reclassify_2026-12-05.sql` は既存データの修正なので、空のプロジェクトでは飛ばす）
 3. `study/sql/001_study_schema.sql`
-4. `shelf/sql/001_books_schema.sql`、`shelf/sql/002_books_cron.sql`（002 の URL は新しいプロジェクトのものに書き換える）、`shelf/sql/003_books_inbox.sql`、`shelf/sql/004_books_domain.sql`、`shelf/sql/005_books_perf.sql`、`shelf/sql/006_books_pins.sql`
+4. `shelf/sql/001_books_schema.sql`、`shelf/sql/002_books_cron.sql`（002 の URL は新しいプロジェクトのものに書き換える）、`shelf/sql/003_books_inbox.sql`、`shelf/sql/004_books_domain.sql`、`shelf/sql/005_books_perf.sql`、`shelf/sql/006_books_pins.sql`、`shelf/sql/007_books_nature.sql`、`shelf/sql/008_shops.sql`、`shelf/sql/009_items.sql`、`shelf/sql/010_performance.sql`
 
 本棚の Edge Function は `shelf/functions/` にあります。配置するときは、各関数の `index.ts` と `_shared/` をいっしょに配置します
 （いまの Supabase には、それぞれを `deno bundle` で1ファイルにまとめたものを置いています）。
-`book-sync`・`book-lookup`・`book-notes-push`・`book-webhook` は verify_jwt を切って配置し、中で本人か（または定時実行の合言葉か）を確かめます。
+`book-write` 以外は verify_jwt を切って配置し、中で本人か（または定時実行の合言葉か）を確かめます。
 `book-write` は verify_jwt を入れたままにします。
 
 そのあと、各ページの中の Supabase の URL と公開用の鍵を、新しいプロジェクトのものに書き換えます。
