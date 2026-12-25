@@ -10,12 +10,12 @@
 | Tomoya Study（study/） | 毎日の学習の記録 | [study/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/study/) | [study/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/study/quick.html) |
 | Tomoya Shelf（shelf/） | 本棚。Notion のインプットリストを表紙で並べる。お店・映画・持ち物のタブもある。追加・編集・読書メモ・集計（前の books/ を開いても shelf/ に移る） | [shelf/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/shelf/) | 本体の「追加」タブ（Amazon のリンクか ISBN を貼る） |
 
-いちばん上の `index.html` と `quick.html` は、前の URL（memo がいちばん上にあったころ）から来た人を `memo/` に移すためだけのページです。
+いちばん上の `index.html` は、前の URL（memo がいちばん上にあったころ）から来た人を `memo/` に移すためのページです。
 
 ## フォルダの中身
 
 ```
-index.html, quick.html   前の URL から memo/ へ移すページ
+index.html               前の URL から memo/ へ移すページ
 common/
   theme.css              全ページ共通の色・文字・ログイン画面
   app.js                 全ページ共通の接続先・公開用の鍵・ログイン・小さな道具
@@ -33,6 +33,7 @@ memo/
   quick.html             クイックメモ
   manifest.json, icon-*  ホーム画面用のアイコンと設定
   sql/                   データベースの設定（記録用の写し）
+  functions/             Supabase の Edge Function（claude-proxy・quick-capture）
 budget/
   index.html             本体の画面の部品（HTML）
   budget.css             見た目
@@ -70,7 +71,7 @@ shelf/
   books-movies.js        映画・舞台の登録画面
   manifest.json, icon-*  ホーム画面用のアイコンと設定
   sql/                   データベースの設定（001〜010、記録用の写し）
-  functions/             Supabase の Edge Function（book-sync・book-lookup・book-write・book-notes-push・book-webhook・shop-sync・item-sync・movie-lookup。shop-lookup は試しただけで未使用）
+  functions/             Supabase の Edge Function（book-sync・book-lookup・book-write・book-notes-push・book-webhook・shop-sync・item-sync・movie-lookup）
 ```
 
 ビルドの手順はありません。分けた JS は読み込む順に変数と関数を共有し、読み込んだ直後に動く処理は `*-start.js` に置きます。直したファイルは `index.html` の `?v=` の番号を上げます。素の HTML と JavaScript だけで動きます。Supabase のライブラリは CDN（jsDelivr）から、版を固定して読み込んでいます。版を上げるときは、全ページの番号をそろえて変えます。
@@ -95,7 +96,7 @@ shelf/
   Amazon のリンクからの追加は `book_inbox`（登録待ち）に入り、毎朝の定期処理が Amazon を開いて Notion にページを作ります
   （Supabase のサーバーからは Amazon が読めないため）。
 - 毎晩の定時処理（pg_cron、時刻は UTC）: `books-nightly-sync`（18:30）、`books-nightly-notes`（18:45）、`shops-nightly-sync`（18:50）、`memo-delete-old-trash`（19:00）、`items-nightly-sync`（19:10）
-- Supabase には、このリポジトリに中身がない Edge Function が2つあります: `claude-proxy`（メモの ✨ が使う）と `quick-capture`（リポジトリからは呼んでいない）。
+- メモの Edge Function は `memo/functions/` に写しがあります（いま配置されているものの記録）。`claude-proxy` はメモの ✨ が使います（verify_jwt は入れたまま）。`quick-capture` は iPhone のショートカット（共有メニュー）からメモを保存するための受け口です（verify_jwt は切り、Secrets の `CAPTURE_TOKEN` で確かめる）。
 - どのテーブルも RLS（行ごとの権限）で「ログイン中の本人の行だけ」読み書きできるようにしています。
 - ページに書いてあるのは公開用の鍵（publishable key）だけです。管理用の鍵（service_role など）はリポジトリに入れないでください。
 - 端末の中（localStorage）には、表示の設定や書きかけの下書きだけを置いています。
