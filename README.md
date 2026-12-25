@@ -44,9 +44,10 @@ books/
   books-app.js           本体の画面の処理
   books-add.js           追加タブ
   books-notes.js         読書メモ（自動保存して Notion の🌟内容メモに反映）
+  books-shops.js         お店タブ（行きたい店）と、追加に食べログのリンクを貼ったときの登録画面
   manifest.json, icon-*  ホーム画面用のアイコンと設定
   sql/                   データベースの設定（001〜002、記録用の写し）
-  functions/             Supabase の Edge Function（book-sync・book-lookup・book-write・book-notes-push・book-webhook）
+  functions/             Supabase の Edge Function（book-sync・book-lookup・book-write・book-notes-push・book-webhook・shop-sync。shop-lookup は試しただけで未使用）
 ```
 
 ビルドの手順はありません。素の HTML と JavaScript だけで動きます。Supabase のライブラリは CDN（jsDelivr）から読み込んでいます。

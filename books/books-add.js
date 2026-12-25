@@ -3,6 +3,7 @@
    → ステータスなどを選んで「登録」で book-write がその場で Notion にページを作る（表紙が取れなければ要確認「表紙なし」）。
    書名が読み取れなかったリンク（Kindle版や短縮リンクなど）だけは「登録待ちに入れる」で book_inbox に入れ、毎朝の定期処理が Amazon を開いて登録する。
    「手で入れる」も book-write で直接作る。
+   食べログのリンクを貼ったときは、お店の登録画面（books-shops.js）に切り替える。
    BooksAdd.mount(要素, ctx) で使う。ctx = { sb, uid, options(prop) → [{name, grp}], items() → 写し, inbox() → 登録待ちの行,
      toast(msg), onCreated(item), onQueued(row), onOpenExisting(item)（なければ「開く」は出さない） } */
 (function (root) {
@@ -29,12 +30,12 @@
 
     el.innerHTML = `
       <div class="card">
-        <h3>Amazonのリンクか ISBN</h3>
+        <h3>Amazonのリンク・ISBN・食べログのリンク</h3>
         <div class="toolbar">
-          <input type="search" class="add-input" placeholder="https://amzn.asia/d/… または 978…" enterkeyhint="go" autocomplete="off">
+          <input type="search" class="add-input" placeholder="https://amzn.asia/d/… ・978… ・https://tabelog.com/…" enterkeyhint="go" autocomplete="off">
           <button class="primary add-fetch">取得</button>
         </div>
-        <div class="muted add-hint">リンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。<button class="linklike add-manual">手で入れる</button></div>
+        <div class="muted add-hint">本のリンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。食べログのリンクなら、行きたい店に入れられます。<button class="linklike add-manual">手で入れる</button></div>
         <div class="add-msg"></div>
       </div>
       <div class="add-form"></div>`;
@@ -50,6 +51,12 @@
     async function lookup() {
       const v = input.value.trim();
       if (!v || busy) return;
+      // 食べログのリンクなら、お店の登録画面（行きたい店）を出す
+      if (root.BooksShops && root.BooksShops.isShopLink(v)) {
+        draft = null; dup = null; queuedDup = null; fromInput = v; msg('');
+        root.BooksShops.renderAdd($('.add-form'), v, { onCancel: reset, onQueued: row => { reset(); ctx.onShopQueued && ctx.onShopQueued(row); } });
+        return;
+      }
       busy = true; $('.add-fetch').disabled = true; $('.add-fetch').textContent = '取得中…'; msg('');
       fromInput = v;
       const linkLike = /^https?:\/\//i.test(v) || /amzn\.|amazon\./i.test(v);
