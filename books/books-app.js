@@ -80,7 +80,7 @@ async function enterApp(user) {
   else $('shelf-area').innerHTML = '<div class="empty">読み込み中…</div>';
   addUI = window.BooksAdd.mount($('add-root'), {
     sb, options: prop => opts(prop), items: () => items, inbox: () => inbox, toast,
-    onCreated: item => { upsertLocal(item); renderAll(); showView('shelf'); openDetail(item.id); },
+    onCreated: item => { upsertLocal(item); if (item.kind && item.kind !== prefs.kind) { prefs.kind = item.kind; savePrefs(); } renderAll(); showView('shelf'); openDetail(item.id); },
     onQueued: row => { inbox = [row, ...inbox]; renderInbox(); },
     onOpenExisting: item => openDetail(item.id),
     onShopQueued: () => showView('shops'),
@@ -334,7 +334,9 @@ function renderShelf() {
 
   // 読了・読書中・積読・未購入（件数は今の種別の中で）。どれも選んでいなければすべて
   const inKindAll = items.filter(i => (i.kind || 'Book') === prefs.kind);
-  $('group-tabs').innerHTML = B.GROUP_TABS.map(([k, label]) => `<button data-group="${esc(k)}" class="${k === prefs.group ? 'on' : ''}">${esc(label)}<span class="n">${inKindAll.filter(i => B.inGroupTab(i, k)).length}</span></button>`).join('');
+  const gtabs = B.groupTabsFor(prefs.kind);   // 映画・舞台は「見た・見たい」
+  if (prefs.group !== 'all' && !gtabs.some(([k]) => k === prefs.group)) prefs.group = 'all';
+  $('group-tabs').innerHTML = gtabs.map(([k, label]) => `<button data-group="${esc(k)}" class="${k === prefs.group ? 'on' : ''}">${esc(label)}<span class="n">${inKindAll.filter(i => B.inGroupTab(i, k)).length}</span></button>`).join('');
   const list = B.sortItems(B.filterItems(items, { ...filt, kind: prefs.kind, group: prefs.group }), prefs.sort);
   $('count').textContent = `${list.length}件` + (filt.q && filt.textIds && filt.textIds.size ? '（本文・読書メモの中も探しました）' : '');
   const area = $('shelf-area');
@@ -451,6 +453,8 @@ function renderDetail() {
   $('detail-ttl').textContent = it.title;
   const derived = items.filter(x => (x.source_ids || []).includes(it.id));
   const isBook = (it.kind || 'Book') === 'Book';
+  const watch = B.isWatch(it.kind);   // 映画・舞台は本向けの項目を出さない
+  const L = (f, d) => B.labelFor(it.kind, f, d);
   $('detail-body').innerHTML = `
     ${it.needs_check ? `<div class="banner">要確認${it.needs_check_reason ? '：' + esc(it.needs_check_reason) : ''}</div>` : ''}
     <div class="detail-top">
@@ -463,7 +467,7 @@ function renderDetail() {
       </div>
     </div>
     <div class="detail-actions">
-      <button class="primary" id="d-notes">読書メモを書く</button>
+      <button class="primary" id="d-notes">${watch ? '感想メモを書く' : '読書メモを書く'}</button>
       <button class="ghost" id="d-edit">編集</button>
       ${B.groupOf(it) === '読書中' || pins.has(it.id) ? `<button class="ghost pin-btn${pins.has(it.id) ? ' on' : ''}" id="d-pin">${pins.has(it.id) ? 'ピン留めを外す' : '上にピン留め'}</button>` : ''}
       ${it.url ? `<a class="ghost" href="${esc(it.url)}" target="_blank" rel="noopener">${/amazon|amzn/.test(it.url) ? 'Amazonを開く' : 'リンクを開く'}</a>` : ''}
@@ -473,15 +477,15 @@ function renderDetail() {
     <div class="card"><table class="props">
       ${propRow('種別', esc(B.KIND_LABEL[it.kind] ? `${it.kind}（${B.KIND_LABEL[it.kind]}）` : it.kind))}
       ${propRow('ステータス', esc(it.status))}
-      ${propRow('読了日', esc(it.finished_on))}
+      ${propRow(L('finished_on', '読了日'), esc(it.finished_on))}
       ${propRow('分類', esc(domainNames(it).join('、')))}
       ${propRow('本の性質', esc(it.nature))}
       ${propRow('紹介元', esc(it.referrer))}
       ${propRow('保管場所', esc(it.storage_place))}
       ${propRow('予算源', esc(it.budget_source))}
-      ${propRow('取得日付', esc(it.acquired_on))}
+      ${propRow(L('acquired_on', '取得日付'), esc(it.acquired_on))}
       ${propRow('出版社', esc(it.publisher))}
-      ${propRow('出版年', esc(it.published_year))}
+      ${propRow(L('published_year', '出版年'), esc(it.published_year))}
       ${propRow(isBook ? 'ISBN' : '', esc(it.isbn))}
       ${propRow('元ネタ', linkTitles(it.source_ids))}
       ${propRow('これが元ネタ', linkTitles(derived.map(d => d.id)))}
@@ -544,21 +548,24 @@ function renderEdit(orig) {
     if (it[f] && !list.includes(it[f])) list.push(it[f]);
     return `<select data-f="${f}">${empty ? '<option value="">（なし）</option>' : ''}${list.map(o => `<option${o === it[f] ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
   };
+  const watch = B.isWatch(it.kind);   // 映画・舞台は本向けの項目（保管場所・予算源・本の性質・紹介元・出版社・ISBN）を隠す
+  const L = (f, d) => B.labelFor(it.kind, f, d);
+  const hide = watch ? ' hidden' : '';
   $('detail-body').innerHTML = `
     <div class="form">
-      <label class="f">書名<input type="text" data-f="title" value="${esc(it.title)}"></label>
-      <label class="f">著者・作者<input type="text" data-f="authors" value="${esc(it.authors)}"></label>
+      <label class="f">${L('title', '書名')}<input type="text" data-f="title" value="${esc(it.title)}"></label>
+      <label class="f">${L('authors', '著者・作者')}<input type="text" data-f="authors" value="${esc(it.authors)}"></label>
       <div class="two"><label class="f">種別${sel('kind', 'kind')}</label><label class="f">ステータス${sel('status', 'status')}</label></div>
-      <div class="two"><label class="f">読了日<input type="date" data-f="finished_on" value="${esc(it.finished_on)}"></label>
+      <div class="two"><label class="f">${L('finished_on', '読了日')}<input type="date" data-f="finished_on" value="${esc(it.finished_on)}"></label>
         <label class="f">分類<select data-x="domain"><option value="">（なし）</option>${opts('domain').map(o => `<option value="${esc(o.ref_id)}"${(it.domain_ids || [])[0] === o.ref_id ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label></div>
-      <div class="two"><label class="f">保管場所${sel('storage_place', 'storage_place', true)}</label><label class="f">予算源${sel('budget_source', 'budget_source', true)}</label></div>
-      <label class="f">本の性質${sel('nature', 'nature', true)}</label>
-      <label class="f">紹介元（要約動画などで知ったとき）${sel('referrer', 'referrer', true)}</label>
-      <div class="two"><label class="f">出版社<input type="text" data-f="publisher" list="e-pubs" value="${esc(it.publisher)}"></label>
-        <label class="f">出版年<input type="number" data-f="published_year" value="${esc(it.published_year)}" inputmode="numeric"></label></div>
+      <div class="two"${hide}><label class="f">保管場所${sel('storage_place', 'storage_place', true)}</label><label class="f">予算源${sel('budget_source', 'budget_source', true)}</label></div>
+      <label class="f"${hide}>本の性質${sel('nature', 'nature', true)}</label>
+      <label class="f"${hide}>紹介元（要約動画などで知ったとき）${sel('referrer', 'referrer', true)}</label>
+      <div class="two"><label class="f"${hide}>出版社<input type="text" data-f="publisher" list="e-pubs" value="${esc(it.publisher)}"></label>
+        <label class="f">${L('published_year', '出版年')}<input type="number" data-f="published_year" value="${esc(it.published_year)}" inputmode="numeric"></label></div>
       <datalist id="e-pubs">${optNames('publisher').map(p => `<option value="${esc(p)}">`).join('')}</datalist>
-      <div class="two"><label class="f">ISBN<input type="text" data-f="isbn" value="${esc(it.isbn)}" inputmode="numeric"></label>
-        <label class="f">取得日付<input type="date" data-f="acquired_on" value="${esc(it.acquired_on)}"></label></div>
+      <div class="two"><label class="f"${hide}>ISBN<input type="text" data-f="isbn" value="${esc(it.isbn)}" inputmode="numeric"></label>
+        <label class="f">${L('acquired_on', '取得日付')}<input type="date" data-f="acquired_on" value="${esc(it.acquired_on)}"></label></div>
       <label class="f">URL<input type="url" data-f="url" value="${esc(it.url)}"></label>
       <div class="f tag-picker"><span class="muted">Tag</span><input type="search" id="e-tag-q" placeholder="Tagをさがす" style="margin:4px 0 6px"><div class="chips" id="e-tags"></div></div>
       <div class="f"><span class="muted">元ネタ（つながっている本）</span><div id="e-sources" style="margin:6px 0"></div>
