@@ -10,12 +10,12 @@
 | Tomoya Study（study/） | 毎日の学習の記録 | [study/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/study/) | [study/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/study/quick.html) |
 | Tomoya Shelf（shelf/） | 本棚。Notion のインプットリストを表紙で並べる。お店・映画・持ち物のタブもある。追加・編集・読書メモ・集計（前の books/ を開いても shelf/ に移る） | [shelf/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/shelf/) | 本体の「追加」タブ（Amazon のリンクか ISBN を貼る） |
 
-いちばん上の `index.html` と `quick.html` は、前の URL（memo がいちばん上にあったころ）から来た人を `memo/` に移すためだけのページです。
+いちばん上の `index.html` は、前の URL（memo がいちばん上にあったころ）から来た人を `memo/` に移すためのページです。
 
 ## フォルダの中身
 
 ```
-index.html, quick.html   前の URL から memo/ へ移すページ
+index.html               前の URL から memo/ へ移すページ
 common/
   theme.css              全ページ共通の色・文字・ログイン画面
   app.js                 全ページ共通の接続先・公開用の鍵・ログイン・小さな道具

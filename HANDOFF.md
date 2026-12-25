@@ -14,6 +14,7 @@
 - 案2: 済み（main に反映済み）。`common/theme.css`（色・文字・ログイン画面）と `common/app.js`（接続先・ログイン・`esc`・`toast`）。偽の Supabase で変更前後の画面を比べ、ログイン後の画面が一致することを確認。実機は未確認。
 - 案3: 済み（main に反映済み）。`memo/`・`budget/` を CSS と役割ごとの JS に分けた。文の過不足がないこと（acorn で照合）、偽の Supabase で表示と起動を確認。実機は未確認。
 - 案5: `quick-capture` はユーザーが iPhone のショートカットで使っている（**消さない**）。`quick-capture`・`claude-proxy` の中身は `memo/functions/` に写した。`shop-lookup` と移すだけの5ページは、消してよいか未確認。
+  - 追記: アイコンは追加し直し済み（ユーザー確認）。直下の `quick.html` は削除した。直下の `index.html` はパスワード再設定メールのリンク先の可能性があり、`books/`・`shelf/quick.html` は共有メニューから呼ばれている可能性があるので残している。
 
 ---
 
