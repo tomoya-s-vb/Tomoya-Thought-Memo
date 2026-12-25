@@ -83,7 +83,10 @@ async function enterApp(user) {
     onCreated: item => { upsertLocal(item); renderAll(); showView('shelf'); openDetail(item.id); },
     onQueued: row => { inbox = [row, ...inbox]; renderInbox(); },
     onOpenExisting: item => openDetail(item.id),
+    onShopQueued: () => showView('shops'),
   });
+  window.BooksShops.init({ sb, call, toast });
+  window.BooksShops.mountTab($('shops-root'));
   window.BooksNotes.init({ sb, call, toast, byId: id => byId.get(id), onPushed: id => refreshOne(id), sheetOpen, sheetClose });
   await loadAll();
   loadInbox();
@@ -226,6 +229,7 @@ function showView(v) {
   if (v === 'settings') renderSettings();
   if (v === 'shelf') renderShelf();
   if (v === 'add') renderInbox();
+  if (v === 'shops') window.BooksShops.show();
   window.scrollTo(0, 0);
 }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => showView(b.dataset.view));

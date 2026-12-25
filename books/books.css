@@ -227,3 +227,10 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
 .inbox-row .a.bad { color: var(--red); }
 .inbox-row .btn-col { display: flex; flex-direction: column; gap: 6px; flex: none; }
 .tag.domain { background: var(--soft); color: var(--text); font-weight: 700; }
+
+/* お店（行きたい店） */
+.shop-row { align-items: flex-start; }
+.shop-row .btn-col { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.shop-row a.ghost.sm { text-align: center; }
+.shop-row details.a summary { cursor: pointer; color: var(--text3); }
+.shop-row details.a[open] { line-height: 1.6; }
