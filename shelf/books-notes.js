@@ -4,7 +4,6 @@
    ・前回の反映のあと Notion 側が直されていたら上書きせず、どちらを残すか選べるようにする。 */
 (function (root) {
   const B = root.Books;
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = id => document.getElementById(id);
   const LOCAL = id => 'bookNote:' + id;
   const SAVE_MS = 1000, IDLE_PUSH_MS = 5 * 60 * 1000;

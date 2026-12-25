@@ -7,7 +7,6 @@
    BooksMovies.renderAdd(要素, 入力, ctx) で使う。ctx = { sb, call(sb, name, body), options(prop), items(), toast(msg), onCancel(), onCreated(item) } */
 (function (root) {
   const B = root.Books;
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const LAST_KEY = 'moviesAddLast';   // 前回選んだ「見たい／見た」を覚えておく
 
   // 映画のページとして扱うリンク（それ以外のリンクは本の取得に回す）

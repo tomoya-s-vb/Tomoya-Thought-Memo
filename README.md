@@ -16,6 +16,9 @@
 
 ```
 index.html, quick.html   前の URL から memo/ へ移すページ
+common/
+  theme.css              全ページ共通の色・文字・ログイン画面
+  app.js                 全ページ共通の接続先・公開用の鍵・ログイン・小さな道具
 memo/
   index.html             本体（HTML・CSS・JS がこの1ファイルに入っている）
   quick.html             クイックメモ
@@ -95,6 +98,7 @@ shelf/
 `book-write` 以外は verify_jwt を切って配置し、中で本人か（または定時実行の合言葉か）を確かめます。
 `book-write` は verify_jwt を入れたままにします。
 
-そのあと、各ページの中の Supabase の URL と公開用の鍵を、新しいプロジェクトのものに書き換えます。
+そのあと、`common/app.js` の Supabase の URL と公開用の鍵（と、各ページの preconnect の URL）を、新しいプロジェクトのものに書き換えます。
+`common/` のファイルを直したときは、各ページの `?v=` の番号を上げます。
 
 テーブルの形を変えたときは、同じアプリの `sql/` に次の番号のファイルを足して、変更を記録してください。

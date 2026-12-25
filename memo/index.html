@@ -12,27 +12,16 @@
 <link rel="apple-touch-icon" href="icon-180.png?v=3">
 <link rel="preconnect" href="https://itvumfppblhirvbuynwt.supabase.co">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
+<script src="../common/app.js?v=1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js"></script>
+<link rel="stylesheet" href="../common/theme.css?v=1">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
-  --bg: #f5f4f0; --surface: #faf9f7; --border: #e2e0d8;
-  --text: #1a1916; --text2: #6b6860; --text3: #a9a79f; --soft: #e8e6df;
-  --green: #2d6a4f; --greenbg: #eaf4ee; --red: #9b2c2c; --redbg: #fdf0f0;
-  --amber: #a9720b; --amberbg: #f8f0dd; --diff: rgba(214,158,46,.32); --search-hl: rgba(255,226,0,.62);
-  /* 端末に入っているフォントを使う（Google Fonts から読み込むのは、開くたびに重かったのでやめた）。
-     Windows には BIZ UD ゴシックが最初から入っているので今までどおりの見た目、
-     iPhone・Mac はヒラギノ、Android は Noto Sans CJK になる。 */
-  --mono: 'BIZ UDGothic', ui-monospace, 'Osaka-Mono', 'MS Gothic', monospace;
-  --sans: 'BIZ UDPGothic', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Noto Sans CJK JP', 'Yu Gothic UI', Meiryo, sans-serif;
+  --diff: rgba(214,158,46,.32); --search-hl: rgba(255,226,0,.62);
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #141412; --surface: #1c1b18; --border: #2e2c28;
-    --text: #f0ede6; --text2: #8a877e; --text3: #4a4844; --soft: #252320;
-    --green: #4ade80; --greenbg: #0d2e1a; --red: #f87171; --redbg: #2a0f0f;
-    --amber: #f2c14e; --amberbg: #2b230e; --diff: rgba(242,193,78,.30); --search-hl: rgba(255,214,10,.42);
-  }
+  :root { --diff: rgba(242,193,78,.30); --search-hl: rgba(255,214,10,.42); }
 }
 html, body { height: 100%; font-family: var(--sans); background: var(--bg); color: var(--text); overscroll-behavior: none; }
 #app {
@@ -47,20 +36,6 @@ html, body { height: 100%; font-family: var(--sans); background: var(--bg); colo
 #app.focus-mode #sidebar, #app.focus-mode #main { visibility: hidden; pointer-events: none; }
 
 /* Login screen (and the password-recovery screen, which shares the same look) */
-#login-screen, #recovery-screen {
-  height: 100vh; height: 100dvh;
-  display: flex; align-items: center; justify-content: center;
-  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
-}
-#login-screen.hide, #recovery-screen.hide { display: none; }
-#login-box, #recovery-box { width: 100%; max-width: 300px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 28px 26px; }
-#login-box h1, #recovery-box h1 { font-size: 16px; font-weight: 500; margin-bottom: 4px; }
-#login-box p, #recovery-box p { font-size: 12px; color: var(--text3); margin-bottom: 20px; font-family: var(--mono); }
-#login-box input, #recovery-box input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; outline: none; margin-bottom: 10px; }
-#login-box input:focus, #recovery-box input:focus { border-color: var(--text2); }
-#login-box button, #recovery-box button { width: 100%; padding: 10px; border: none; border-radius: 6px; background: var(--text); color: var(--bg); font-family: var(--sans); font-size: 14px; font-weight: 500; cursor: pointer; margin-top: 4px; }
-#login-box button:hover, #recovery-box button:hover { opacity: .9; }
-#login-err, #recovery-err { font-size: 12px; color: var(--red); margin-top: 10px; font-family: var(--mono); min-height: 16px; }
 
 /* Sidebar (rail: search / theme filter / trash-new) */
 #sidebar { width: 250px; min-width: 250px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
@@ -432,7 +407,7 @@ html, body { height: 100%; font-family: var(--sans); background: var(--bg); colo
   #e-count-wrap { position: absolute; top: 38px; right: 18px; background: var(--surface); padding: 2px 7px; border-radius: 5px; z-index: 5; }
 
   /* Prevent iOS Safari auto-zoom on focus (needs >=16px font-size on inputs) */
-  #search-input, #mob-search-input, #e-title, #e-tag-input, #e-input, #e-hl, #e-view, #login-email, #login-pass { font-size: 16px; }
+  #search-input, #mob-search-input, #e-title, #e-tag-input, #e-input, #e-hl, #e-view { font-size: 16px; }
 }
 </style>
 </head>
@@ -681,17 +656,7 @@ let lastGridKey = null; // renderGrid が最後に描いた一覧の並び（ren
    below mostly follow the DB column name — this comment is the only place
    that mapping is spelled out. */
 
-/* ▼▼ ここを新しいプロジェクトのURL / anon keyに差し替えてください ▼▼ */
-const SUPABASE_URL = 'https://itvumfppblhirvbuynwt.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_iOkh_MHaXukHHDHV8d8Shw__rwczL54';
-/* ▲▲ ここまで ▲▲ */
-
-/* cache:'no-store' on every API request: a data read must never be answered
-   from the browser's HTTP cache (that could show an older copy of a note on
-   the first screen after reopening the browser, until a manual reload). */
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  global: { fetch: (url, opts) => fetch(url, { ...(opts || {}), cache: 'no-store' }) }
-});
+const sb = createSb();
 
 let notes = [], trashList = [], currentId = null, inTrash = false, saveTimer = null;
 let query = '', activeTheme = null, dragMoved = false;
@@ -735,12 +700,8 @@ let activeFolder = FOLDER_DAILY; // default view after (re)load
    are silently dropped for RLS-protected tables — this was missing before and
    is why changes weren't syncing across devices. */
 async function doLogin() {
-  const email = document.getElementById('login-email').value.trim();
-  const password = document.getElementById('login-pass').value;
-  const err = document.getElementById('login-err');
-  err.textContent = '';
-  const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  if (error) { err.textContent = 'ログインできませんでした: ' + error.message; return; }
+  const data = await signIn(sb);
+  if (!data) return;
   uid = data.user.id;
   await sb.realtime.setAuth(data.session.access_token);
   enterApp();
@@ -3452,7 +3413,6 @@ function clearSearch() {
   (isMobileLayout() ? document.getElementById('mob-search-input') : document.getElementById('search-input')).focus();
 }
 
-function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function rel(iso) {
   if (!iso) return '';
   const d = new Date(iso), diff = Date.now() - d;

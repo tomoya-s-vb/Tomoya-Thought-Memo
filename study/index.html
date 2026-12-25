@@ -13,52 +13,24 @@
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="preconnect" href="https://itvumfppblhirvbuynwt.supabase.co">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
+<script src="../common/app.js?v=1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js"></script>
 <script src="study-core.js?v=1"></script>
+<link rel="stylesheet" href="../common/theme.css?v=1">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-/* 色と文字はメモ・家計簿と同じ */
 :root {
-  --bg: #f5f4f0; --surface: #faf9f7; --border: #e2e0d8;
-  --text: #1a1916; --text2: #6b6860; --text3: #a9a79f; --soft: #e8e6df;
-  --green: #2d6a4f; --greenbg: #eaf4ee; --red: #9b2c2c; --redbg: #fdf0f0;
-  --amber: #a9720b; --amberbg: #f8f0dd;
-  /* 端末に入っているフォントを使う（メモ本体と同じ。外から読み込まない） */
-  --mono: 'BIZ UDGothic', ui-monospace, 'Osaka-Mono', 'MS Gothic', monospace;
-  --sans: 'BIZ UDPGothic', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Noto Sans CJK JP', 'Yu Gothic UI', Meiryo, sans-serif;
-  --grid: #e7e7e7; --axis: #c2c2c2; --deemph: #c9c6bd;
-  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
-  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
   /* 草の色：朝の部＝橙（朝日）、朝以外＝青、最低ライン未満＝薄い灰 */
   --c-morning: var(--s2); --c-done: var(--s1); --c-some: var(--deemph); --c-none: #ebe9e2;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #141412; --surface: #1c1b18; --border: #2e2c28;
-    --text: #f0ede6; --text2: #8a877e; --text3: #4a4844; --soft: #252320;
-    --green: #4ade80; --greenbg: #0d2e1a; --red: #f87171; --redbg: #2a0f0f;
-    --amber: #f2c14e; --amberbg: #2b230e;
-    --grid: #303030; --axis: #474747; --deemph: #4f4d47;
-    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
-    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
-    --c-none: #26251f;
-  }
+  :root { --c-none: #26251f; }
 }
 html { -webkit-tap-highlight-color: transparent; }
 html, body { min-height: 100%; font-family: var(--sans); background: var(--bg); color: var(--text); font-size: 14px; }
 button, select, input, textarea { font-family: var(--sans); font-size: 13px; color: var(--text); }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
-
-/* ログイン */
-#login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
-#login-screen.hide { display: none; }
-#login-box { width: 100%; max-width: 300px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 28px 26px; }
-#login-box h1 { font-size: 16px; font-weight: 500; margin-bottom: 4px; }
-#login-box p { font-size: 12px; color: var(--text3); margin-bottom: 20px; font-family: var(--mono); }
-#login-box input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 14px; outline: none; margin-bottom: 10px; }
-#login-box button { width: 100%; padding: 10px; border: none; border-radius: 6px; background: var(--text); color: var(--bg); font-size: 14px; margin-top: 4px; }
-#login-err { color: var(--red); font-size: 12px; margin-top: 10px; min-height: 1em; }
 
 /* 全体 */
 #app { display: none; }
@@ -392,11 +364,7 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
 
 <script>
 /* ── 接続先（メモ・家計簿と同じ Supabase プロジェクト） ── */
-const SUPABASE_URL = 'https://itvumfppblhirvbuynwt.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_iOkh_MHaXukHHDHV8d8Shw__rwczL54';
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  global: { fetch: (url, opts) => fetch(url, { ...(opts || {}), cache: 'no-store' }) }
-});
+const sb = createSb();
 const S = window.Study;
 
 let uid = null;
@@ -410,12 +378,6 @@ let selDay = null;
 let notesShown = 100;
 
 /* ── 小さな道具 ── */
-function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function toast(msg) {
-  const t = document.getElementById('toast');
-  t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
-}
 function isTouch() { return matchMedia('(pointer: coarse)').matches; }
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 function dayLabel(s, withYear) {
@@ -433,13 +395,8 @@ function isMorningLog(l) { return S.isMorning(l.start_time, settings.morningCuto
 
 /* ── ログイン（メモアプリと同じアカウント。同じサイト上ならログイン状態も共有される） ── */
 async function doLogin() {
-  const email = document.getElementById('login-email').value.trim();
-  const password = document.getElementById('login-pass').value;
-  const err = document.getElementById('login-err');
-  err.textContent = '';
-  const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  if (error) { err.textContent = 'ログインできませんでした: ' + error.message; return; }
-  enterApp(data.user);
+  const data = await signIn(sb);
+  if (data) enterApp(data.user);
 }
 async function doLogout() { await sb.auth.signOut(); location.reload(); }
 async function enterApp(user) {

@@ -1,10 +1,6 @@
 /* Tomoya Shelf の本体。本棚・詳細・編集・集計・設定。
    読むのは Supabase の写し（book_items など）から、書くのは Edge Function（book-write ほか）経由で Notion へ。 */
-const SUPABASE_URL = 'https://itvumfppblhirvbuynwt.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_iOkh_MHaXukHHDHV8d8Shw__rwczL54';
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-  global: { fetch: (url, opts) => fetch(url, { ...(opts || {}), cache: 'no-store' }) }
-});
+const sb = createSb();
 const B = window.Books;
 const call = (name, body) => window.BooksAdd.call(sb, name, body);
 
@@ -32,13 +28,7 @@ let addUI = null;
 /* ── 小さな道具 ── */
 function readJSON(k, d) { try { return JSON.parse(localStorage.getItem(k) || '') ?? d; } catch (e) { return d; } }
 function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 const $ = id => document.getElementById(id);
-function toast(msg) {
-  const t = $('toast');
-  t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 3000);
-}
 function opts(prop) { return options.filter(o => o.prop === prop).sort((a, b) => a.sort - b.sort); }
 function optNames(prop) { return opts(prop).map(o => o.name); }
 function savePrefs() { writeJSON(PREF_KEY, prefs); }
@@ -60,12 +50,8 @@ function saveCache() { writeJSON(CACHE_KEY, { items, options, at: new Date().toI
 
 /* ── ログイン（メモと同じアカウント） ── */
 async function doLogin() {
-  const email = $('login-email').value.trim();
-  const password = $('login-pass').value;
-  $('login-err').textContent = '';
-  const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  if (error) { $('login-err').textContent = 'ログインできませんでした: ' + error.message; return; }
-  enterApp(data.user);
+  const data = await signIn(sb);
+  if (data) enterApp(data.user);
 }
 $('login-btn').onclick = doLogin;
 $('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });

@@ -5,7 +5,6 @@
    Notion につながらないときだけ shelf_inbox（kind = 'shop'）に入れ、毎朝の取り込みがページを作る。
    BooksShops.init(ctx) で使う。ctx = { sb, call(name, body), toast(msg) } */
 (function (root) {
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
   const CACHE_KEY = 'shopsCache';
   let ctx = null, wishes = [], pending = [], loaded = false, loading = null;
