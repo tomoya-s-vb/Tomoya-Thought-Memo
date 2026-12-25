@@ -4,6 +4,7 @@
    書名が読み取れなかったリンク（Kindle版や短縮リンクなど）だけは「登録待ちに入れる」で book_inbox に入れ、毎朝の定期処理が Amazon を開いて登録する。
    「手で入れる」も book-write で直接作る。
    食べログのリンクを貼ったときは、お店の登録画面（books-shops.js）に切り替える。
+   食べログと Amazon 以外のリンクを貼ったときは、持ち物の登録画面（books-items.js）に切り替える。Amazon で本が見つからなければ持ち物にも回せる。
    BooksAdd.mount(要素, ctx) で使う。ctx = { sb, uid, options(prop) → [{name, grp}], items() → 写し, inbox() → 登録待ちの行,
      toast(msg), onCreated(item), onQueued(row), onOpenExisting(item)（なければ「開く」は出さない） } */
 (function (root) {
@@ -30,12 +31,12 @@
 
     el.innerHTML = `
       <div class="card">
-        <h3>Amazonのリンク・ISBN・食べログのリンク</h3>
+        <h3>本・お店・持ち物のリンク</h3>
         <div class="toolbar">
-          <input type="search" class="add-input" placeholder="https://amzn.asia/d/… ・978… ・https://tabelog.com/…" enterkeyhint="go" autocomplete="off">
+          <input type="search" class="add-input" placeholder="https://amzn.asia/d/… ・978… ・食べログ・商品のリンク" enterkeyhint="go" autocomplete="off">
           <button class="primary add-fetch">取得</button>
         </div>
-        <div class="muted add-hint">本のリンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。食べログのリンクなら、行きたい店か行った店としてEat Outに登録できます。<button class="linklike add-manual">手で入れる</button></div>
+        <div class="muted add-hint">本のリンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。食べログのリンクなら、行きたい店か行った店としてEat Outに登録できます。ほかのお店の商品リンクなら、欲しいものか持っているものとして所有物一覧に登録できます。<button class="linklike add-manual">本を手で入れる</button>・<button class="linklike add-manual-item">持ち物を手で入れる</button></div>
         <div class="add-msg"></div>
       </div>
       <div class="add-form"></div>`;
@@ -46,6 +47,18 @@
     $('.add-fetch').onclick = lookup;
     $('.add-manual').onclick = () => { draft = { kind: 'Book' }; sources = {}; fromInput = ''; renderForm(); };
 
+    // 持ち物の登録画面（text が空なら手で入れる）
+    function showItem(text) {
+      draft = null; dup = null; queuedDup = null; fromInput = text || ''; msg('');
+      const done = () => { reset(); ctx.onItemDone && ctx.onItemDone(); };
+      root.BooksItems.renderAdd($('.add-form'), text || '', { onCancel: reset, onQueued: done, onCreated: done });
+    }
+    // Amazon のリンクで本が見つからなかったときに、持ち物として登録できるようにする
+    function itemSwitch(v) {
+      if (!root.BooksItems || !root.BooksItems.isAmazon(v)) return '';
+      return `<div class="btn-row"><button class="ghost sm add-as-item">本ではなく持ち物として登録</button></div>`;
+    }
+    el.addEventListener('click', e => { if (e.target.closest('.add-as-item')) { e.preventDefault(); showItem(fromInput); } if (e.target.closest('.add-manual-item')) { e.preventDefault(); showItem(''); } });
     function msg(html, cls) { $('.add-msg').innerHTML = html ? `<div class="banner ${cls || ''}" style="margin:10px 0 0">${html}</div>` : ''; }
 
     async function lookup() {
@@ -57,6 +70,8 @@
         root.BooksShops.renderAdd($('.add-form'), v, { onCancel: reset, onQueued: row => { reset(); ctx.onShopQueued && ctx.onShopQueued(row); }, onCreated: item => { reset(); ctx.onShopQueued && ctx.onShopQueued(item); } });
         return;
       }
+      // 食べログと Amazon 以外のリンクなら、持ち物の登録画面（欲しい・持っている）を出す
+      if (root.BooksItems && root.BooksItems.isItemLink(v)) { showItem(v); return; }
       busy = true; $('.add-fetch').disabled = true; $('.add-fetch').textContent = '取得中…'; msg('');
       fromInput = v;
       const linkLike = /^https?:\/\//i.test(v) || /amzn\.|amazon\./i.test(v);
@@ -64,7 +79,7 @@
         const data = await call(ctx.sb, 'book-lookup', { input: v });
         if (data.error) {
           // 下見ができなくても、Amazon のリンクなら登録待ちには入れられる（毎朝の処理が Amazon を開く）
-          if (linkLike) { draft = { kind: 'Book', url: v }; sources = {}; msg('この場では書誌を読み取れませんでした。そのまま登録待ちに入れれば、毎朝の処理がAmazonから読み取ります。'); renderForm(); }
+          if (linkLike) { draft = { kind: 'Book', url: v }; sources = {}; msg('この場では書誌を読み取れませんでした。そのまま登録待ちに入れれば、毎朝の処理がAmazonから読み取ります。' + itemSwitch(v)); renderForm(); }
           else msg(esc(data.message || data.error), 'bad');
           return;
         }
@@ -75,11 +90,12 @@
           const names = { title: '書名', authors: '著者', publisher: '出版社', published_year: '出版年', isbn: 'ISBN', description: '紹介文', cover_url: '表紙' };
           notes.push('取れなかった項目：' + data.missing.map(m => names[m] || m).join('、'));
         }
+        if (!draft.title && itemSwitch(v)) notes.push('本として読み取れませんでした。' + itemSwitch(v));
         msg(notes.join('<br>'), notes.length ? '' : 'good');
         renderForm();
       } catch (e) {
         if (linkLike) { draft = { kind: 'Book', url: v }; sources = {}; renderForm(); }
-        msg('この場では読み取れませんでした。' + (linkLike ? 'そのまま登録待ちに入れれば、毎朝の処理がAmazonから読み取ります。' : 'もう一度お試しいただくか、「手で入れる」で入力してください。') + '<br><span class="muted">' + esc(e.message || e) + '</span>', linkLike ? '' : 'bad');
+        msg('この場では読み取れませんでした。' + (linkLike ? 'そのまま登録待ちに入れれば、毎朝の処理がAmazonから読み取ります。' : 'もう一度お試しいただくか、「手で入れる」で入力してください。') + '<br><span class="muted">' + esc(e.message || e) + '</span>' + itemSwitch(v), linkLike ? '' : 'bad');
       } finally {
         busy = false; $('.add-fetch').disabled = false; $('.add-fetch').textContent = '取得';
       }
