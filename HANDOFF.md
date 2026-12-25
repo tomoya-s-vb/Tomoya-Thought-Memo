@@ -6,7 +6,7 @@
 
 ---
 
-## 進み具合（2026-12-25、作業ブランチ claude/epic-galileo-mrmavf。main は未反映）
+## 進み具合（2026-12-25、作業ブランチ claude/epic-galileo-mrmavf。main に反映済み）
 
 - 案1（README）: 済み。
 - 案4: 文字の読み込みをやめ、supabase-js を 2.121.0 に固定した（偽の Supabase で7ページの表示を確認。実際の CDN とログイン後の操作は未確認）。
