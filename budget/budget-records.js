@@ -1,5 +1,5 @@
 /* 本会計（明細）とは別に記録するもの：給与明細と、インフラ（電気・ガス・水道）の使用量・料金。
-   index.html の関数（sb, uid, esc, yen, toast, cssVar, view, txs, catById, ensureFullData など）を使う。
+   budget-*.js の関数（sb, uid, esc, yen, toast, cssVar, view, txs, catById, ensureFullData など）を使う。
    データは小さいので、起動後に裏で（またはタブを初めて開いたときに）まとめて読む。
    本会計との突き合わせ（Budget.matchPayslips / matchUtilities）で、金額が合わないものを知らせる。 */
 

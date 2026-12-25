@@ -20,14 +20,30 @@ common/
   theme.css              全ページ共通の色・文字・ログイン画面
   app.js                 全ページ共通の接続先・公開用の鍵・ログイン・小さな道具
 memo/
-  index.html             本体（HTML・CSS・JS がこの1ファイルに入っている）
+  index.html             本体の画面の部品（HTML）
+  memo.css               見た目
+  memo-app.js            状態・ログイン・書き出し
+  memo-ai.js             AI（整理・記事化・質問）と複製
+  memo-sync.js           読み込み・同期・オフラインの下書き・設定
+  memo-list.js           タグ・フォルダ・一覧
+  memo-editor.js         メモを開く・編集画面・リンク表示
+  memo-tools.js          時計・ストップウォッチ・タグの選択
+  memo-actions.js        テンプレート・保存・削除・キー操作
+  memo-start.js          起動（必ず最後に読み込む）
   quick.html             クイックメモ
   manifest.json, icon-*  ホーム画面用のアイコンと設定
   sql/                   データベースの設定（記録用の写し）
 budget/
-  index.html             本体の画面
+  index.html             本体の画面の部品（HTML）
+  budget.css             見た目
+  budget-app.js          状態・ログイン・読み込み・画面の切り替え
+  budget-dashboard.js    ダッシュボード・主要資産・バックアップ
+  budget-tx.js           明細の一覧・編集・立替精算
+  budget-import.js       取り込み・メモ確認・照合
+  budget-rules.js        カテゴリと読み替えルール
+  budget-start.js        起動（必ず最後に読み込む）
   budget-core.js         読み込み・分類・集計の処理
-  budget-records.js      明細の一覧と編集
+  budget-records.js      給与明細とインフラ
   budget-charts.js       グラフ
   quick.html             クイック入力（本体と同じアプリの1画面。左上の「← ホーム」と本体の「＋ クイック入力」で行き来する）
   manifest.json, icon-*  ホーム画面用のアイコンと設定
@@ -57,7 +73,7 @@ shelf/
   functions/             Supabase の Edge Function（book-sync・book-lookup・book-write・book-notes-push・book-webhook・shop-sync・item-sync・movie-lookup。shop-lookup は試しただけで未使用）
 ```
 
-ビルドの手順はありません。素の HTML と JavaScript だけで動きます。Supabase のライブラリは CDN（jsDelivr）から、版を固定して読み込んでいます。版を上げるときは、全ページの番号をそろえて変えます。
+ビルドの手順はありません。分けた JS は読み込む順に変数と関数を共有し、読み込んだ直後に動く処理は `*-start.js` に置きます。直したファイルは `index.html` の `?v=` の番号を上げます。素の HTML と JavaScript だけで動きます。Supabase のライブラリは CDN（jsDelivr）から、版を固定して読み込んでいます。版を上げるときは、全ページの番号をそろえて変えます。
 文字は端末に入っているフォントを使います。
 
 ## データの置き場所
