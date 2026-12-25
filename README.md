@@ -71,7 +71,7 @@ shelf/
   books-movies.js        映画・舞台の登録画面
   manifest.json, icon-*  ホーム画面用のアイコンと設定
   sql/                   データベースの設定（001〜010、記録用の写し）
-  functions/             Supabase の Edge Function（book-sync・book-lookup・book-write・book-notes-push・book-webhook・shop-sync・item-sync・movie-lookup。shop-lookup は試しただけで未使用）
+  functions/             Supabase の Edge Function（book-sync・book-lookup・book-write・book-notes-push・book-webhook・shop-sync・item-sync・movie-lookup）
 ```
 
 ビルドの手順はありません。分けた JS は読み込む順に変数と関数を共有し、読み込んだ直後に動く処理は `*-start.js` に置きます。直したファイルは `index.html` の `?v=` の番号を上げます。素の HTML と JavaScript だけで動きます。Supabase のライブラリは CDN（jsDelivr）から、版を固定して読み込んでいます。版を上げるときは、全ページの番号をそろえて変えます。
