@@ -1,15 +1,24 @@
 // Supabase Edge Function: movie-lookup
 // 映画・舞台の追加画面の下書きを返す。Notion には書かない。
-//   受け取るもの：{ input: '映画.com のリンク・ほかの作品ページのリンク・題名' }
-//   返すもの：
-//     リンク → { draft: {title, authors(監督), published_year(公開年), url, description, cover_url}, sources, missing, notes }
-//     題名   → { candidates: [{ title, url, year, cover_url }] }（映画.com の作品検索。選んだら、そのリンクでもう一度呼ぶ）
-//   映画.com は作品ページの JSON-LD（Movie）を読む。ほかのページは og:title と og:image だけ。
-//   Filmarks は Supabase からは読めない（断られる）ので、題名を手で入れてもらう。
+//   受け取るもの：
+//     { input: '作品ページのリンク' } → { draft: {title, authors(監督), published_year(公開年), url, description, cover_url}, sources, missing, notes }
+//        映画.com は作品ページの JSON-LD（Movie）を読む。ほかのページは og:title と og:image だけ。
+//        ただし映画.com と Filmarks は Supabase のサーバーには確認画面を返すので、ここでは読めないことが多い。
+//        そのときは空の下書きを返し、ページだけ作っておいて、毎朝の取り込み（このチャンネルの定期処理）が映画.comを読んで埋める。
+//     { mode: 'fill', id, title?, authors?, published_year?, cover_url?, dry? } → 毎朝の取り込みが読んだ値を、
+//        Input List の映画・舞台のページの「空いている項目だけ」に書く（題名・著者・作者＝監督・出版年＝公開年・表紙＝ポスター）。
+//        要確認の理由が「映画.comから取り込み待ち」なら要確認を外す。dry: true なら書かずに、何を書くかとポスターが取れるかだけ返す。
 // ログインした本人だけが使える（verify_jwt は false で配置し、中で持ち主か確かめる）。
-import { admin, corsHeaders, isCron, json, requireOwner } from '../_shared/common.ts'
+import { admin, corsHeaders, fetchImage, isCron, json, requireOwner } from '../_shared/common.ts'
+import { errorBody, getPage, inOurList, updatePage, uploadFile } from '../_shared/notion.ts'
+import { changesToProps, coverOf, normId, pageToItem } from '../_shared/map.ts'
+import { groupsFromCopy, putCover, upsertItems } from '../_shared/sync.ts'
 
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+const WAIT_REASON = '映画.comから取り込み待ち'   // book-write が映画.comのリンクで作ったページに付ける要確認の理由
+const WATCH_KINDS = ['映画', '舞台']
+
+// ブラウザのふりはしない（映画.comはブラウザを名乗る自動アクセスに確認画面を返す）
+const UA = 'TomoyaShelf/1.0 (personal bookshelf)'
 
 async function getText(url: string, ms = 10000): Promise<{ status: number; html: string; url: string }> {
   const res = await fetch(url, {
@@ -43,7 +52,7 @@ function cleanTitle(t: string): string {
   if (q) return q[1].trim()
   s = s.replace(/\s*[:：|｜]\s*作品情報.*$/, '').replace(/\s*[-–|｜]\s*(映画\.com|Netflix).*$/i, '')
   s = s.replace(/\s*[|｜]\s*[^|｜]*(公式|Official)[^|｜]*$/i, '')
-  s = s.replace(/を(観|見)る\s*$/u, '')
+  s = s.replace(/を(観|見)る\s*$/u, '').replace(/^Watch\s+/i, '')
   s = s.replace(/^映画\s*/, '').replace(/\s*(公式サイト|オフィシャルサイト|Official Site)\s*$/i, '')
   return s.trim()
 }
@@ -100,25 +109,6 @@ function parseGeneric(html: string, url: string, site: string) {
   return { draft, sources }
 }
 
-// 映画.com の作品検索（作品だけの一覧）
-function parseSearch(html: string) {
-  const out: { title: string; url: string; year: number | null; cover_url: string | null }[] = []
-  const seen = new Set<string>()
-  for (const m of html.matchAll(/<li[^>]*>\s*<a href="\/movie\/(\d+)\/">([\s\S]*?)<\/li>/g)) {
-    const id = m[1]
-    if (seen.has(id)) continue
-    seen.add(id)
-    const inner = m[2]
-    const title = decode((inner.match(/<p class="title">([\s\S]*?)<\/p>/) || [])[1] || '')
-    if (!title) continue
-    const img = (inner.match(/<img[^>]+src="([^"]+)"/) || [])[1] || null
-    const date = (inner.match(/<small class="time">([^<]*)<\/small>/) || [])[1] || ''
-    out.push({ title, url: `https://eiga.com/movie/${id}/`, year: yearOf(date), cover_url: img && !/noimg/.test(img) ? img : null })
-    if (out.length >= 12) break
-  }
-  return out
-}
-
 function hostOf(u: URL) { return u.hostname.toLowerCase().replace(/^www\./, '') }
 function siteName(h: string) {
   if (h === 'eiga.com') return '映画.com'
@@ -130,25 +120,60 @@ function isPublicHost(h: string) {
   return !(/^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || h.endsWith('.local') || h.endsWith('.internal') || /^\[/.test(h))
 }
 
+// 毎朝の取り込みが映画.comで読んだ値を、空いている項目だけに書く
+async function fill(db: any, ownerIn: string | null, body: any) {
+  const id = normId(body.id)
+  if (!id) return json({ error: 'no_id', message: 'id がありません' }, 400)
+  const page = await getPage(id)
+  if (!inOurList(page)) return json({ error: 'not_in_list', message: 'インプットリストのページではありません' }, 400)
+  const owner = ownerIn || (await db.from('book_config').select('value').eq('key', 'owner_id').maybeSingle()).data?.value
+  const groups = await groupsFromCopy(db, owner)
+  const cur = pageToItem(page, owner, groups)
+  if (!WATCH_KINDS.includes(String(cur.kind))) return json({ error: 'not_movie', message: '映画・舞台のページではありません' }, 400)
+  const changes: Record<string, unknown> = {}
+  const t = (v: unknown) => (v == null ? '' : String(v).trim())
+  if (!t(cur.title) && t(body.title)) changes.title = t(body.title).slice(0, 300)
+  if (!t(cur.authors) && t(body.authors)) changes.authors = t(body.authors).slice(0, 300)
+  const y = Number(body.published_year)
+  if (!cur.published_year && Number.isInteger(y) && y > 1880 && y < 2100) changes.published_year = y
+  if (cur.needs_check && cur.needs_check_reason === WAIT_REASON) { changes.needs_check = false; changes.needs_check_reason = '' }
+  // ポスター：表紙が空のときだけ
+  let img: Awaited<ReturnType<typeof fetchImage>> = null
+  const hasCover = !!coverOf(page)
+  if (!hasCover && body.cover_url) { try { img = await fetchImage(String(body.cover_url)) } catch { img = null } }
+  if (body.dry) return json({ dry: true, changes, cover: hasCover ? 'already' : img ? `ok ${img.type} ${img.bytes.length}` : body.cover_url ? 'failed' : 'none' })
+  const props = changesToProps(changes)
+  if (img) {
+    const fid = await uploadFile(img.bytes, `poster.${img.ext}`, img.type)
+    props['表紙'] = { files: [{ type: 'file_upload', file_upload: { id: fid }, name: `poster.${img.ext}` }] }
+  }
+  if (!Object.keys(props).length) return json({ item: cur, filled: [] })
+  const updated = await updatePage(id, props)
+  const item = pageToItem(updated, owner, groups)
+  await upsertItems(db, [item])
+  if (img) {
+    const c = coverOf(updated)
+    const path = await putCover(db, owner, item.id, img, c ? c.key : null)
+    if (path) { item.cover_path = path; item.cover_key = c ? c.key : null }
+  }
+  return json({ item, filled: [...Object.keys(changes), ...(img ? ['cover'] : [])] })
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   const db = admin()
   try {
+    let owner: string | null = null
     if (!(await isCron(req, db))) {
       const who = await requireOwner(req, db)
       if (who instanceof Response) return who
+      owner = who
     }
     const body = await req.json().catch(() => ({}))
+    if (body.mode === 'fill') return await fill(db, owner, body)
     const input = String(body.input || '').trim()
-    if (!input) return json({ error: 'empty', message: '映画.comのリンクか題名を入れてください' }, 400)
-
-    // リンクでなければ題名とみなして、映画.com を探す
-    if (!/^https?:\/\//i.test(input)) {
-      const q = encodeURIComponent(input.slice(0, 80))
-      const r = await getText(`https://eiga.com/search/${q}/movie/`)
-      if (r.status !== 200) return json({ error: 'search_failed', message: `映画.comを探せませんでした（${r.status}）` })
-      return json({ candidates: parseSearch(r.html) })
-    }
+    if (!input) return json({ error: 'empty', message: '作品ページのリンクを入れてください' }, 400)
+    if (!/^https?:\/\//i.test(input)) return json({ error: 'need_link', message: 'リンクではありません' }, 400)
 
     let u: URL
     try { u = new URL(input) } catch { return json({ error: 'bad_input', message: 'リンクとして読めませんでした' }, 400) }
@@ -156,13 +181,14 @@ Deno.serve(async (req) => {
     const h = hostOf(u)
     if (!isPublicHost(h)) return json({ error: 'bad_input', message: 'このリンクは開けません' }, 400)
     if (h === 'filmarks.com' || h.endsWith('.filmarks.com')) {
-      return json({ draft: { url: u.toString() }, sources: {}, missing: ['title', 'authors', 'published_year', 'cover_url'], notes: ['Filmarksのページはここからは読めないので、題名などを入れてください（映画.comのリンクなら自動で埋まります）'] })
+      return json({ draft: { url: u.toString() }, sources: {}, missing: ['title', 'authors', 'published_year', 'cover_url'], notes: ['Filmarksのページはここからは読めないので、題名などを入れてください（映画.comのリンクなら、毎朝の取り込みが監督・公開年・ポスターを埋めます）'] })
     }
 
     const notes: string[] = []
     const r = await getText(u.toString())
     if (r.status !== 200 || !r.html) {
-      return json({ draft: { url: u.toString() }, sources: {}, missing: ['title', 'authors', 'published_year', 'cover_url'], notes: [`ページを読めませんでした（${r.status}）。題名などを入れてください`] })
+      const later = h === 'eiga.com' ? '登録すると、監督・公開年・ポスターは毎朝の取り込みが映画.comから埋めます。' : '題名などを入れてください。'
+      return json({ draft: { url: u.toString() }, sources: {}, missing: ['title', 'authors', 'published_year', 'cover_url'], notes: [`ここではページを読めませんでした（${r.status}）。${later}`] })
     }
     const site = siteName(h)
     const { draft, sources } = h === 'eiga.com' && /\/movie\/\d+/.test(u.pathname) ? parseEiga(r.html, `https://eiga.com/movie/${u.pathname.match(/\/movie\/(\d+)/)![1]}/`) : parseGeneric(r.html, u.toString(), site)
@@ -170,6 +196,6 @@ Deno.serve(async (req) => {
     const missing = ['title', 'authors', 'published_year', 'cover_url'].filter((k) => !draft[k])
     return json({ draft, sources, missing, notes })
   } catch (e) {
-    return json({ error: 'lookup_failed', message: String((e as Error)?.message || e) }, 500)
+    return json(errorBody(e), 500)
   }
 })

@@ -345,10 +345,10 @@ function renderShelf() {
     return;
   }
   if (!list.length) { area.innerHTML = '<div class="empty">条件に合うものがありません</div>'; return; }
-  const book = it => `<button class="book" data-id="${esc(it.id)}">${coverHtml(it, true)}<span class="t">${esc(it.title)}</span><span class="a">${esc(it.authors)}</span></button>`;
+  const book = it => `<button class="book" data-id="${esc(it.id)}">${coverHtml(it, true)}<span class="t">${esc(it.title || '（取り込み待ち）')}</span><span class="a">${esc(it.authors)}</span></button>`;
   if (prefs.layout === 'list') {
     area.innerHTML = `<div class="list">${list.slice(0, shown).map(it => `<button class="row" data-id="${esc(it.id)}">${coverHtml(it, true)}
-      <span style="min-width:0"><div class="t">${esc(it.title)}</div><div class="a">${esc([it.authors, it.publisher, it.published_year].filter(Boolean).join(' ・ '))}</div>
+      <span style="min-width:0"><div class="t">${esc(it.title || '（取り込み待ち）')}</div><div class="a">${esc([it.authors, it.publisher, it.published_year].filter(Boolean).join(' ・ '))}</div>
       <div class="a"><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${groupColor(B.groupOf(it))};margin-right:5px"></span>${esc(it.status || '')}${it.acquired_on ? ' ・ ' + esc(it.acquired_on) : ''}</div></span></button>`).join('')}</div>`;
   } else {
     area.innerHTML = `<div class="shelf">${list.slice(0, shown).map(book).join('')}</div>`;

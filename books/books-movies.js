@@ -1,7 +1,9 @@
-/* 映画・舞台の登録画面。「追加」に映画.comなどのリンクを貼ったとき、または「映画をさがす」で題名を入れたときに出す。
+/* 映画・舞台の登録画面。「追加」に映画.comなどのリンクを貼ったとき、または題名を入れて「映画として登録」を押したときに出す。
    正本は Notion の Input List（種別「映画」「舞台」）。見たいものはステータス「見たい」、見たものは「視聴済」と見た日（読了日）。
-   movie-lookup が映画.comの作品ページから題名・監督・公開年・ポスターを読み、book-write がその場で Notion にページを作る。
-   Filmarks は読めないので、リンクだけ入れて題名などは手で入れる。
+   book-write がその場で Notion にページを作る。movie-lookup が読めたページ（Netflix など）からは題名と画像も入れる。
+   映画.com は Supabase のサーバーからは読めないので、映画.comのリンクなら題名が空でも登録でき、
+   空の題名・監督・公開年・ポスターは毎朝の取り込み（このチャンネルの定期処理）が映画.comを読んで埋める。
+   Filmarks も読めないので、題名などは手で入れる。
    BooksMovies.renderAdd(要素, 入力, ctx) で使う。ctx = { sb, call(sb, name, body), options(prop), items(), toast(msg), onCancel(), onCreated(item) } */
 (function (root) {
   const B = root.Books;
@@ -25,11 +27,11 @@
     const msg = (html, cls) => `<div class="banner ${cls || ''}" style="margin:10px 0 0">${html}</div>`;
 
     async function lookup(v) {
-      el.innerHTML = `<div class="card"><span class="muted">${/^https?:/i.test(v) ? '作品ページを読んでいます…' : '映画.comで探しています…'}</span></div>`;
+      if (!/^https?:/i.test(v)) { draft = { kind: '映画', title: v }; sources = {}; renderForm(''); return; }   // 題名だけ
+      el.innerHTML = '<div class="card"><span class="muted">作品ページを読んでいます…</span></div>';
       try {
         const data = await ctx.call(ctx.sb, 'movie-lookup', { input: v });
         if (data.error) { el.innerHTML = msg(esc(data.message || data.error), 'bad') + manualButton(); bindManual(); return; }
-        if (data.candidates) { renderCandidates(v, data.candidates); return; }
         draft = { kind: '映画', ...data.draft };
         sources = data.sources || {};
         renderForm((data.notes || []).map(esc).join('<br>'));
@@ -43,18 +45,6 @@
     function bindManual() {
       const m = el.querySelector('.mv-manual'); if (m) m.onclick = () => { draft = { kind: '映画', url: linkIn(input) || '' }; sources = {}; renderForm(''); };
       const c = el.querySelector('.mv-cancel'); if (c) c.onclick = () => ctx.onCancel();
-    }
-
-    function renderCandidates(q, list) {
-      el.innerHTML = `<div class="card">
-        <h3>映画.comで「${esc(q)}」を探した結果</h3>
-        ${list.length ? `<div class="list mv-cands">${list.map((c, i) => `<button class="row" data-i="${i}">
-          <span class="cover sm">${c.cover_url ? `<img src="${esc(c.cover_url)}" alt="" referrerpolicy="no-referrer" loading="lazy">` : '<span class="ph"></span>'}</span>
-          <span style="min-width:0"><div class="t">${esc(c.title)}</div><div class="a">${esc(c.year || '')}</div></span></button>`).join('')}</div>`
-          : '<div class="muted">見つかりませんでした。題名を変えて探すか、手で入れてください。</div>'}
-        ${manualButton()}</div>`;
-      el.querySelectorAll('.mv-cands [data-i]').forEach(b => b.onclick = () => lookup(list[Number(b.dataset.i)].url));
-      bindManual();
     }
 
     function opts(prop) { return (ctx.options(prop) || []).map(o => o.name); }
@@ -72,7 +62,7 @@
           <div class="add-draft-top">
             <div class="cover">${draft.cover_url ? `<img src="${esc(draft.cover_url)}" alt="" referrerpolicy="no-referrer">` : `<div class="ph"><b>${esc(draft.title || 'ポスターなし')}</b><span></span></div>`}</div>
             <div style="flex:1;min-width:0;display:grid;gap:10px">
-              <label class="f">題名${src('title')}<input type="text" data-f="title" value="${esc(draft.title)}"></label>
+              <label class="f">題名${src('title')}<input type="text" data-f="title" value="${esc(draft.title)}" placeholder="${/eiga\.com/.test(draft.url || '') ? '空なら翌朝、映画.comから入ります' : ''}"></label>
               <label class="f">監督・作者${src('authors')}<input type="text" data-f="authors" value="${esc(draft.authors)}"></label>
             </div>
           </div>
@@ -132,7 +122,8 @@
       if (busy) return;
       const v = {};
       el.querySelectorAll('[data-f]').forEach(i => { v[i.dataset.f] = i.value.trim(); });
-      if (!v.title) { ctx.toast('題名を入れてください'); return; }
+      const eiga = /^https:\/\/(www\.)?eiga\.com\/movie\/\d+/.test(v.url || '');
+      if (!v.title && !eiga) { ctx.toast('題名を入れてください'); return; }
       busy = true;
       const btn = el.querySelector('.mv-save'); btn.disabled = true; btn.textContent = '登録中…';
       const item = {

@@ -63,8 +63,11 @@ Deno.serve(async (req) => {
 
     if (body.op === 'create') {
       const it = pick(body.item || {})
-      if (!it.title) return json({ error: 'no_title', message: '書名を入れてください' }, 400)
       if (!it.kind) it.kind = 'Book'
+      const watch = WATCH_KINDS.includes(String(it.kind))
+      // 映画.comのリンクの映画・舞台は、題名が空でも作れる（毎朝の取り込みが映画.comから埋める）
+      const eiga = watch && /^https:\/\/(www\.)?eiga\.com\/movie\/\d+/.test(String(it.url || ''))
+      if (!it.title && !eiga) return json({ error: 'no_title', message: watch ? '題名を入れてください' : '書名を入れてください' }, 400)
       if (it.isbn) it.isbn = String(it.isbn).replace(/[^0-9Xx]/g, '')
 
       // 二重登録の確認（写しの中で、同じ ISBN か同じ Amazon の商品）
@@ -89,9 +92,11 @@ Deno.serve(async (req) => {
       }
 
       // 表紙が入らなかった本は、要確認（表紙なし）を付けておく。翌朝の定時処理が表紙を埋める
-      // （映画・舞台は朝の処理で埋めないので付けない）
-      const watch = WATCH_KINDS.includes(String(it.kind))
+      // 映画・舞台は表紙なしを付けない。映画.comのリンクで、監督・公開年・ポスターのどれかが空なら「取り込み待ち」を付ける
       if (!coverForProp && !it.needs_check && !watch) { it.needs_check = true; it.needs_check_reason = '表紙なし' }
+      if (eiga && !it.needs_check && (!coverForProp || !it.authors || !it.published_year || !it.title)) {
+        it.needs_check = true; it.needs_check_reason = '映画.comから取り込み待ち'
+      }
 
       const props = changesToProps(it)
       if (coverForProp) props['表紙'] = { files: [{ type: 'file_upload', file_upload: { id: coverForProp }, name: `${it.isbn || 'cover'}.${img!.ext}` }] }

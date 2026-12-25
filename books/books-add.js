@@ -4,7 +4,7 @@
    書名が読み取れなかったリンク（Kindle版や短縮リンクなど）だけは「登録待ちに入れる」で book_inbox に入れ、毎朝の定期処理が Amazon を開いて登録する。
    「手で入れる」も book-write で直接作る。
    食べログのリンクを貼ったときは、お店の登録画面（books-shops.js）に切り替える。
-   映画.com・Filmarks・Netflix のリンクか「映画をさがす」は、映画・舞台の登録画面（books-movies.js）に切り替える。
+   映画.com・Filmarks・Netflix のリンクか「映画として登録」は、映画・舞台の登録画面（books-movies.js）に切り替える。
    BooksAdd.mount(要素, ctx) で使う。ctx = { sb, uid, options(prop) → [{name, grp}], items() → 写し, inbox() → 登録待ちの行,
      toast(msg), onCreated(item), onQueued(row), onOpenExisting(item)（なければ「開く」は出さない） } */
 (function (root) {
@@ -35,9 +35,9 @@
         <div class="toolbar">
           <input type="search" class="add-input" placeholder="https://amzn.asia/d/… ・978… ・https://tabelog.com/…" enterkeyhint="go" autocomplete="off">
           <button class="primary add-fetch">取得</button>
-          <button class="ghost add-movie">映画をさがす</button>
+          <button class="ghost add-movie">映画として登録</button>
         </div>
-        <div class="muted add-hint">本のリンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。食べログのリンクなら、行きたい店か行った店としてEat Outに登録できます。映画・舞台は、映画.comのリンクを貼るか、題名を入れて「映画をさがす」を押してください。<button class="linklike add-manual">手で入れる</button></div>
+        <div class="muted add-hint">本のリンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。食べログのリンクなら、行きたい店か行った店としてEat Outに登録できます。映画・舞台は、映画.comのリンクを貼るか、題名を入れて「映画として登録」を押してください（監督・公開年・ポスターは、映画.comのリンクがあれば翌朝に入ります）。<button class="linklike add-manual">手で入れる</button></div>
         <div class="add-msg"></div>
       </div>
       <div class="add-form"></div>`;
