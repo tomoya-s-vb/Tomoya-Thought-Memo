@@ -8,6 +8,7 @@
 //     { mode: 'fill', id, title?, authors?, published_year?, cover_url?, dry? } → 毎朝の取り込みが読んだ値を、
 //        Input List の映画・舞台のページの「空いている項目だけ」に書く（題名・著者・作者＝監督・出版年＝公開年・表紙＝ポスター）。
 //        要確認の理由が「映画.comから取り込み待ち」なら要確認を外す。dry: true なら書かずに、何を書くかとポスターが取れるかだけ返す。
+//        YouTube/Podcast のページは、表紙が空のときに動画のサムネイル（i.ytimg.com）を入れるだけ。
 // ログインした本人だけが使える（verify_jwt は false で配置し、中で持ち主か確かめる）。
 import { admin, corsHeaders, fetchImage, isCron, json, requireOwner } from '../_shared/common.ts'
 import { errorBody, getPage, inOurList, updatePage, uploadFile } from '../_shared/notion.ts'
@@ -129,7 +130,10 @@ async function fill(db: any, ownerIn: string | null, body: any) {
   const owner = ownerIn || (await db.from('book_config').select('value').eq('key', 'owner_id').maybeSingle()).data?.value
   const groups = await groupsFromCopy(db, owner)
   const cur = pageToItem(page, owner, groups)
-  if (!WATCH_KINDS.includes(String(cur.kind))) return json({ error: 'not_movie', message: '映画・舞台のページではありません' }, 400)
+  // YouTube/Podcast は表紙（動画のサムネイル）だけ埋める。ほかの項目には書かない
+  const videoOnly = String(cur.kind) === 'YouTube/Podcast'
+  if (!WATCH_KINDS.includes(String(cur.kind)) && !videoOnly) return json({ error: 'not_movie', message: '映画・舞台・YouTubeのページではありません' }, 400)
+  if (videoOnly) { body = { id: body.id, cover_url: /^https:\/\/i\.ytimg\.com\/vi\/[\w-]{6,20}\/(hq|mq|sd|maxres)?default\.jpg$/.test(String(body.cover_url || '')) ? body.cover_url : null, dry: body.dry } }
   const changes: Record<string, unknown> = {}
   const t = (v: unknown) => (v == null ? '' : String(v).trim())
   if (!t(cur.title) && t(body.title)) changes.title = t(body.title).slice(0, 300)

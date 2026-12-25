@@ -73,6 +73,7 @@ const IMAGE_HOSTS = [
   /(^|\.)media-amazon\.com$/, /(^|\.)ssl-images-amazon\.com$/, /(^|\.)images-amazon\.com$/,
   /^cover\.openbd\.jp$/, /^ndlsearch\.ndl\.go\.jp$/, /^books\.google\.com$/, /^books\.googleusercontent\.com$/,
   /^media\.eiga\.com$/, /(^|\.)nflxso\.net$/,   // 映画のポスター（映画.com・Netflix）
+  /^i\.ytimg\.com$/,   // YouTube の動画のサムネイル
   /\.amazonaws\.com$/, /(^|\.)notion\.so$/, /(^|\.)notion-static\.com$/, /(^|\.)notionusercontent\.com$/,
 ]
 export function imageHostAllowed(url: string): boolean {
