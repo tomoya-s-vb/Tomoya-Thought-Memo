@@ -35,7 +35,7 @@
           <input type="search" class="add-input" placeholder="https://amzn.asia/d/… ・978… ・https://tabelog.com/…" enterkeyhint="go" autocomplete="off">
           <button class="primary add-fetch">取得</button>
         </div>
-        <div class="muted add-hint">本のリンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。食べログのリンクなら、行きたい店に入れられます。<button class="linklike add-manual">手で入れる</button></div>
+        <div class="muted add-hint">本のリンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。食べログのリンクなら、行きたい店か行った店としてEat Outに登録できます。<button class="linklike add-manual">手で入れる</button></div>
         <div class="add-msg"></div>
       </div>
       <div class="add-form"></div>`;
@@ -54,7 +54,7 @@
       // 食べログのリンクなら、お店の登録画面（行きたい店）を出す
       if (root.BooksShops && root.BooksShops.isShopLink(v)) {
         draft = null; dup = null; queuedDup = null; fromInput = v; msg('');
-        root.BooksShops.renderAdd($('.add-form'), v, { onCancel: reset, onQueued: row => { reset(); ctx.onShopQueued && ctx.onShopQueued(row); } });
+        root.BooksShops.renderAdd($('.add-form'), v, { onCancel: reset, onQueued: row => { reset(); ctx.onShopQueued && ctx.onShopQueued(row); }, onCreated: item => { reset(); ctx.onShopQueued && ctx.onShopQueued(item); } });
         return;
       }
       busy = true; $('.add-fetch').disabled = true; $('.add-fetch').textContent = '取得中…'; msg('');

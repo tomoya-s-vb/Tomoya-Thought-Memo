@@ -2,7 +2,10 @@
 // 行きたい店の写し（shop_items）を Notion の「Eat Out & Space Log」にそろえる。1ファイルで完結（ほかの関数と共有しない）。
 //   呼ぶ人：サイト（ログイン中の本人）、pg_cron の毎晩の取り直しと毎日の取り込み（x-book-cron の合言葉）
 //   受け取るもの（JSON）：
-//     { mode: 'status' }          Eat Out が読めるか（Notion の連携に Eat Out をつないであるか）
+//     { mode: 'status' }          Eat Out が読めるか（Notion の連携に Eat Out をつないであるか）と、最寄り駅・イベント種の選択肢
+//     { mode: 'create', item, force }  食べログのリンクから Eat Out にページを作る（行きたい・行ったのどちらも）。
+//                                 item.wish_id があって「行った」なら、その行きたい店のページを訪問記録に書き換える。
+//                                 店名・ジャンル・最寄り駅などが空のものは、毎日の取り込みがリンクを読んで埋める
 //     { mode: 'wish' }            「状態：行きたい」のページを全部取り直す（毎晩・再読み込み）
 //     { mode: 'page', id }        1ページだけ取り直す（毎日の取り込みがページを作った直後）
 //     { mode: 'visits', url }     同じ食べログのお店で、行ったことのある回数と最後に行った日
@@ -113,10 +116,6 @@ function toRow(p: any, owner: string) {
     genres: (o['ジャンル']?.multi_select || []).map((x: any) => x.name),
     station: o['最寄り駅']?.select?.name ?? null,
     place: plain(o['場所']?.rich_text),
-    address: plain(o['住所']?.rich_text),
-    budget: plain(o['予算']?.rich_text),
-    rating: typeof o['食べログ評価']?.number === 'number' ? o['食べログ評価'].number : null,
-    hours: plain(o['営業時間']?.rich_text),
     reason: plain(o['きっかけ']?.rich_text),
     visited_on: jstDay(o['日付']?.date?.start),
     notion_url: p.url || null,
@@ -142,8 +141,55 @@ Deno.serve(async (req) => {
 
     if (mode === 'status') {
       if (!token()) return json({ notion_connected: false, eatout: false })
-      try { await notion(`/data_sources/${EATOUT}`); return json({ notion_connected: true, eatout: true }) }
-      catch (e) { return json({ notion_connected: true, eatout: false, message: (e as Error).message }) }
+      try {
+        const ds = await notion(`/data_sources/${EATOUT}`)
+        const names = (k: string) => (ds.properties?.[k]?.select?.options || ds.properties?.[k]?.multi_select?.options || []).map((x: any) => x.name)
+        return json({ notion_connected: true, eatout: true, options: { station: names('最寄り駅'), event: names('イベント種'), genre: names('ジャンル') } })
+      } catch (e) { return json({ notion_connected: true, eatout: false, message: (e as Error).message }) }
+    }
+
+    if (mode === 'create') {
+      const it = body.item || {}
+      const url = String(it.url || '')
+      const tid = tabelogId(url)
+      if (!tid) return json({ error: 'bad_input', message: '食べログのお店のリンクではありません' }, 400)
+      const status = it.status === '行った' ? '行った' : '行きたい'
+      // 行きたい店が二重にならないように（行った記録は1回ごとに1ページなので重なってよい）
+      if (status === '行きたい' && !body.force) {
+        const same = (await query({ property: 'URL', url: { contains: `/${tid}` } }))
+          .map((p) => toRow(p, owner)).filter((r) => tabelogId(r.url || '') === tid && r.status === '行きたい')
+        if (same.length) return json({ duplicate: { id: same[0].id, name: same[0].name } })
+      }
+      const txt = (v: unknown) => [{ type: 'text', text: { content: String(v).slice(0, 1900) } }]
+      const props: any = {
+        '店名': { title: it.name ? txt(it.name) : [] },
+        'URL': { url },
+        '状態': { select: { name: status } },
+      }
+      if (it.station) props['最寄り駅'] = { select: { name: String(it.station).slice(0, 90) } }
+      if (it.reason) props['きっかけ'] = { rich_text: txt(it.reason) }
+      if (status === '行った') {
+        if (it.date) props['日付'] = { date: { start: String(it.date) } }
+        if (it.event) props['イベント種'] = { select: { name: String(it.event).slice(0, 90) } }
+        if (it.people) props['参加者'] = { rich_text: txt(it.people) }
+        if (it.price !== undefined && it.price !== null && it.price !== '' && !Number.isNaN(Number(it.price))) props['価格'] = { number: Number(it.price) }
+        if (it.food) props['食事内容'] = { rich_text: txt(it.food) }
+        if (it.review) props['店の評価'] = { rich_text: txt(it.review) }
+        if (it.place) props['場所'] = { rich_text: txt(it.place) }
+      }
+      // 行きたい店に入っていたお店に行ったときは、そのページを訪問記録にする（新しいページは作らない）
+      let page: any
+      if (status === '行った' && it.wish_id) {
+        const wp = await notion(`/pages/${normId(it.wish_id)}`)
+        if (normId(wp.parent?.data_source_id) !== EATOUT || tabelogId(wp.properties?.URL?.url || '') !== tid) return json({ error: 'bad_input', message: '行きたい店のページが見つかりません' }, 400)
+        if (!it.name) delete props['店名']
+        page = await notion(`/pages/${normId(it.wish_id)}`, { method: 'PATCH', body: { properties: props } })
+      } else {
+        page = await notion('/pages', { method: 'POST', body: { parent: { type: 'data_source_id', data_source_id: EATOUT }, properties: props } })
+      }
+      const row = toRow(page, owner)
+      await db.from('shop_items').upsert(row, { onConflict: 'id' })
+      return json({ item: row })
     }
 
     if (mode === 'wish') {

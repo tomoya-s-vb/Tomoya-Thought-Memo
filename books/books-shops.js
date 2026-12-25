@@ -1,7 +1,8 @@
 /* お店（行きたい店）。本体 index.html の「お店」タブと、「追加」に食べログのリンクを貼ったときの登録画面。
    正本は Notion の「Eat Out & Space Log」。行きたい店の写しは shop_items（shop-sync が書く）。
-   Supabase のサーバーからは食べログが読めないので、貼ったリンクは shelf_inbox（kind = 'shop'）に入れ、
-   毎日の取り込みが食べログを開いて Eat Out に「状態：行きたい」のページを作る。
+   食べログのリンクを貼ると、shop-sync がその場で Eat Out にページを作る（行きたい・行ったのどちらも）。
+   Supabase のサーバーからは食べログが読めないので、空の店名・ジャンル・最寄り駅は毎日の取り込みが食べログを開いて埋める。
+   Notion につながらないときだけ shelf_inbox（kind = 'shop'）に入れ、毎日の取り込みがページを作る。
    BooksShops.init(ctx) で使う。ctx = { sb, call(name, body), toast(msg) } */
 (function (root) {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -57,6 +58,17 @@
   }
 
   /* ── 追加：食べログのリンクを貼ったとき ── */
+  // Eat Out の選択肢（最寄り駅・イベント種）。shop-sync の status から取って端末に覚えておく
+  const OPT_KEY = 'shopsOptions';
+  let shopOpts = (() => { try { return JSON.parse(localStorage.getItem(OPT_KEY) || 'null') || { station: [], event: [] }; } catch (e) { return { station: [], event: [] }; } })();
+  function loadOptions() {
+    return ctx.call('shop-sync', { mode: 'status' }).then(r => {
+      if (r && r.options) { shopOpts = r.options; try { localStorage.setItem(OPT_KEY, JSON.stringify(shopOpts)); } catch (e) {} }
+      return r;
+    }).catch(() => null);
+  }
+  const nowLocal = () => { const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+
   function renderAdd(el, text, hooks) {
     const { url, name } = parseShare(text);
     if (!url) {
@@ -65,50 +77,92 @@
     }
     const no = shopNo(url);
     const wish = wishes.find(w => shopNo(w.url) === no);
-    const queued = pending.find(r => r.status !== 'done' && shopNo(r.url) === no);
-    el.innerHTML = `
-      ${wish ? `<div class="banner">すでに行きたい店に入っています：<b>${esc(wish.name)}</b></div>` : ''}
-      ${queued ? `<div class="banner">すでに取り込み待ちに入っています：<b>${esc(queued.title_hint || queued.url)}</b></div>` : ''}
-      <div class="banner shop-visits" hidden></div>
-      <div class="card form">
-        <div class="lbl-mono">食べログのお店</div>
-        <label class="f">店名<input type="text" data-f="name" value="${esc(name)}" placeholder="分からなければ空のままで（取り込みのときに埋まります）"></label>
-        <label class="f">きっかけ<textarea data-f="reason" placeholder="誰に勧められたか、何で知ったか など"></textarea></label>
-        <div class="muted">ジャンル・最寄り駅・予算・評価・営業時間は、毎日の取り込みが食べログから読んで埋めます。<a href="${esc(url)}" target="_blank" rel="noopener">食べログで見る</a></div>
-        <div class="form-actions">
-          <button class="ghost shop-cancel">やめる</button>
-          <button class="primary shop-save">${wish || queued ? 'それでも入れる' : '行きたい店に入れる'}</button>
-        </div>
-      </div>`;
-    const $ = s => el.querySelector(s);
-    $('.shop-cancel').onclick = () => hooks.onCancel && hooks.onCancel();
-    $('.shop-save').onclick = async () => {
-      const btn = $('.shop-save');
-      if (btn.disabled) return;
-      btn.disabled = true; btn.textContent = '入れています…';
-      const row = {
-        kind: 'shop', input: String(text).slice(0, 2000), url,
-        title_hint: $('[data-f=name]').value.trim() || null,
-        preset: { reason: $('[data-f=reason]').value.trim() || null },
-      };
-      try {
-        const { data, error } = await ctx.sb.from('shelf_inbox').insert(row).select().single();
-        if (error) throw error;
-        pending = [data, ...pending]; saveCache();
-        ctx.toast('行きたい店に入れました。毎日の取り込みでNotionに登録されます');
-        hooks.onQueued && hooks.onQueued(data);
-      } catch (e) {
-        ctx.toast('入れられませんでした：' + (e.message || e));
-        btn.disabled = false; btn.textContent = '行きたい店に入れる';
-      }
+    let status = wish ? '行った' : '行きたい', force = false;
+    const draw = () => {
+      const kept = {};
+      el.querySelectorAll('[data-f]').forEach(i => { kept[i.dataset.f] = i.value; });
+      const v = k => esc(kept[k] != null ? kept[k] : '');
+      const went = status === '行った';
+      el.innerHTML = `
+        ${wish ? `<div class="banner">行きたい店に入っています：<b>${esc(wish.name)}</b>。「行った」で登録すると、そのページが訪問記録になります。</div>` : ''}
+        <div class="banner shop-visits" hidden></div>
+        <div class="card form">
+          <div class="seg shop-status"><button data-s="行きたい" class="${went ? '' : 'on'}">行きたい</button><button data-s="行った" class="${went ? 'on' : ''}">行った</button></div>
+          <label class="f">店名<input type="text" data-f="name" value="${kept.name != null ? v('name') : esc(name)}" placeholder="空のままなら、毎日の取り込みで埋まります"></label>
+          <label class="f">最寄り駅<input type="text" data-f="station" list="shop-stations" value="${v('station')}" placeholder="空のままなら、毎日の取り込みで埋まります"></label>
+          <datalist id="shop-stations">${(shopOpts.station || []).map(o => `<option value="${esc(o)}">`).join('')}</datalist>
+          ${went ? `
+          <div class="two">
+            <label class="f">日付<input type="datetime-local" data-f="date" value="${kept.date != null ? v('date') : nowLocal()}"></label>
+            <label class="f">イベント種<select data-f="event"><option value="">（なし）</option>${(shopOpts.event || []).map(o => `<option${kept.event === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>
+          </div>
+          <div class="two">
+            <label class="f">参加者<input type="text" data-f="people" value="${v('people')}"></label>
+            <label class="f">価格<input type="number" data-f="price" inputmode="numeric" value="${v('price')}"></label>
+          </div>
+          <label class="f">場所<input type="text" data-f="place" value="${v('place')}" placeholder="駅徒歩3分 など"></label>
+          <label class="f">食事内容<input type="text" data-f="food" value="${v('food')}"></label>
+          <label class="f">店の評価<textarea data-f="review">${v('review')}</textarea></label>`
+          : `<label class="f">きっかけ<textarea data-f="reason" placeholder="誰に勧められたか、何で知ったか など">${v('reason')}</textarea></label>`}
+          <div class="muted">ジャンルと、空のままの店名・最寄り駅は、毎日の取り込みが食べログから読んで埋めます。<a href="${esc(url)}" target="_blank" rel="noopener">食べログで見る</a></div>
+          <div class="form-actions">
+            <button class="ghost shop-cancel">やめる</button>
+            <button class="primary shop-save">${force ? 'それでも登録' : 'Notionに登録'}</button>
+          </div>
+        </div>`;
+      const $ = s => el.querySelector(s);
+      $('.shop-status').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; e.preventDefault(); status = b.dataset.s; draw(); };
+      $('.shop-cancel').onclick = () => hooks.onCancel && hooks.onCancel();
+      $('.shop-save').onclick = save;
+      visits();
     };
-    // 前に行ったことがあるか（Notion に聞く。つながっていなければ何も出さない）
-    ctx.call('shop-sync', { mode: 'visits', url }).then(r => {
-      const b = $('.shop-visits');
-      if (!b || !r || r.error) return;
-      if (r.visits) { b.innerHTML = `このお店には${r.visits}回行っています${r.last_visit ? `（最後は${esc(r.last_visit)}）` : ''}`; b.hidden = false; }
-      else if (r.wish && !wish) { b.innerHTML = `すでに行きたい店に入っています：<b>${esc(r.wish.name)}</b>`; b.hidden = false; }
-    }).catch(() => {});
+    let visitInfo = null;
+    const visits = () => {
+      const b = el.querySelector('.shop-visits');
+      if (!b) return;
+      const show = r => {
+        if (r.visits) { b.innerHTML = `このお店には${r.visits}回行っています${r.last_visit ? `（最後は${esc(r.last_visit)}）` : ''}`; b.hidden = false; }
+        else if (r.wish && !wish) { b.innerHTML = `行きたい店に入っています：<b>${esc(r.wish.name)}</b>`; b.hidden = false; }
+      };
+      if (visitInfo) { show(visitInfo); return; }
+      ctx.call('shop-sync', { mode: 'visits', url }).then(r => { if (r && !r.error) { visitInfo = r; show(r); } }).catch(() => {});
+    };
+    async function save() {
+      const btn = el.querySelector('.shop-save');
+      if (btn.disabled) return;
+      const f = {};
+      el.querySelectorAll('[data-f]').forEach(i => { f[i.dataset.f] = i.value.trim(); });
+      const item = { url, status, name: f.name || null, station: f.station || null };
+      if (status === '行った' && wish) item.wish_id = wish.id;
+      if (status === '行った') Object.assign(item, {
+        date: f.date ? f.date + ':00+09:00' : null, event: f.event || null, people: f.people || null,
+        price: f.price ? Number(f.price) : null, place: f.place || null, food: f.food || null, review: f.review || null,
+      });
+      else item.reason = f.reason || null;
+      btn.disabled = true; btn.textContent = '登録中…';
+      try {
+        const r = await ctx.call('shop-sync', { mode: 'create', item, force });
+        if (r.duplicate) { force = true; draw(); el.querySelector('.shop-visits').innerHTML = `すでに行きたい店に入っています：<b>${esc(r.duplicate.name)}</b>`; el.querySelector('.shop-visits').hidden = false; return; }
+        if (r.error) throw new Error(r.message || r.error);
+        if (r.item) { wishes = wishes.filter(w => w.id !== r.item.id); if (!r.item.removed) wishes = [r.item, ...wishes]; saveCache(); }
+        ctx.toast(status === '行った' ? 'Eat Outに訪問記録を作りました' : '行きたい店としてEat Outに登録しました');
+        hooks.onCreated && hooks.onCreated(r.item);
+      } catch (e) {
+        // Notion につながらないとき（連携に Eat Out をつなぐ前など）は、受け箱に入れて毎日の取り込みに作ってもらう
+        try {
+          const { data, error } = await ctx.sb.from('shelf_inbox').insert({ kind: 'shop', input: String(text).slice(0, 2000), url, title_hint: item.name, preset: item }).select().single();
+          if (error) throw error;
+          pending = [data, ...pending]; saveCache();
+          ctx.toast('今はNotionにつながらないので、取り込み待ちに入れました。毎日の取り込みで登録されます');
+          hooks.onQueued && hooks.onQueued(data);
+        } catch (e2) {
+          ctx.toast('登録できませんでした：' + (e.message || e));
+          btn.disabled = false; btn.textContent = 'Notionに登録';
+        }
+      }
+    }
+    draw();
+    loadOptions().then(() => { if (el.querySelector('.shop-save') && !el.querySelector('.shop-save').disabled) draw(); });
     if (!loaded) load();
   }
 
@@ -213,7 +267,7 @@
     const list = wishes.filter(w =>
       (!filt.station || w.station === filt.station) &&
       (!filt.genre || (w.genres || []).includes(filt.genre)) &&
-      (!q || norm([w.name, w.station, w.place, w.address, w.reason, (w.genres || []).join(' ')].join(' ')).includes(q)));
+      (!q || norm([w.name, w.station, w.place, w.reason, (w.genres || []).join(' ')].join(' ')).includes(q)));
     tabEl.querySelector('.shop-count').textContent = `行きたい店 ${list.length}${list.length !== wishes.length ? ` / ${wishes.length}` : ''}件`;
     const el = tabEl.querySelector('.shop-list');
     if (!wishes.length) {
@@ -222,10 +276,9 @@
     }
     el.innerHTML = list.map(w => `<div class="row shop-row">
       <div style="min-width:0;flex:1">
-        <div class="t">${esc(w.name || '（店名なし）')}${w.rating ? ` <span class="num muted">★${esc(w.rating)}</span>` : ''}</div>
-        <div class="a">${esc([w.station, (w.genres || []).join('・'), w.budget].filter(Boolean).join(' ・ '))}</div>
+        <div class="t">${esc(w.name || '（店名は取り込み待ち）')}</div>
+        <div class="a">${esc([w.station, (w.genres || []).join('・'), w.place].filter(Boolean).join(' ・ '))}</div>
         ${w.reason ? `<div class="a">きっかけ：${esc(w.reason)}</div>` : ''}
-        ${w.hours ? `<details class="a"><summary>営業時間</summary>${esc(w.hours).replace(/\n/g, '<br>')}</details>` : ''}
       </div>
       <div class="btn-col">
         ${w.url ? `<a class="ghost sm" href="${esc(w.url)}" target="_blank" rel="noopener">食べログ</a>` : ''}

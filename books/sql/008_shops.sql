@@ -2,10 +2,12 @@
 -- Supabase には migration「shops」として適用する（記録用の写し）。
 --
 -- 流れ：
---   アプリの「追加」に食べログのリンクを貼る → shelf_inbox に1行（kind = 'shop'、status = 'pending'）
---   → 毎日の取り込み（メインチャンネルの定期処理）が食べログを開いて Eat Out に「状態：行きたい」のページを作り、
---     status = 'done'、notion_page_id、processed_at を入れ、shop-sync の mode 'page' を呼んで写しに入れる。
---   Supabase のサーバーからは食べログのページが読めない（403）ため、読み取りは定期処理が受け持つ。
+--   アプリの「追加」に食べログのリンクを貼る → shop-sync の mode 'create' がその場で Eat Out にページを作る
+--     （行きたい・行ったのどちらも。入れた項目だけ埋まる）
+--   → 毎日の取り込み（メインチャンネルの定期処理）が、アプリから作った食べログのページのうち店名・ジャンル・最寄り駅が空のものを、
+--     食べログを開いて埋める。Supabase のサーバーからは食べログのページが読めない（403）ため、読み取りは定期処理が受け持つ。
+--   Notion につながらないとき（連携に Eat Out をつなぐ前など）だけ、shelf_inbox に1行（kind = 'shop'、status = 'pending'）入れ、
+--     毎日の取り込みがページを作って status = 'done'、notion_page_id、processed_at を入れ、shop-sync の mode 'page' を呼ぶ。
 --
 -- shelf_inbox は、本以外（お店、のちに映画・欲しいものなど）の共通の受け箱。本はこれまでどおり book_inbox を使う。
 
@@ -16,7 +18,7 @@ create table public.shelf_inbox (
   input text not null,                     -- 貼ったままの文字（共有メニューの文やリンク）
   url text,                                -- 整えたリンク（食べログは https://tabelog.com/<県>/<A..>/<A..>/<番号>/）
   title_hint text,                         -- 貼った文から分かった店名（なければ空）
-  preset jsonb not null default '{}',      -- 登録時に入れてほしい値：reason（きっかけ）など
+  preset jsonb not null default '{}',      -- 登録時に入れてほしい値：status, station, reason, date, event, people, price, food, review, place
   status text not null default 'pending' check (status in ('pending', 'done', 'failed')),
   error text,
   notion_page_id text,
@@ -38,10 +40,6 @@ create table public.shop_items (
   genres text[] not null default '{}',     -- ジャンル
   station text,                            -- 最寄り駅
   place text not null default '',          -- 場所（自分のメモ）
-  address text not null default '',        -- 住所
-  budget text not null default '',         -- 予算
-  rating numeric,                          -- 食べログ評価
-  hours text not null default '',          -- 営業時間（定休日も）
   reason text not null default '',         -- きっかけ
   visited_on date,                         -- 日付（行った日）
   notion_url text,
