@@ -1,13 +1,13 @@
 // Supabase Edge Function: shop-sync
 // 行きたい店の写し（shop_items）を Notion の「Eat Out & Space Log」にそろえる。1ファイルで完結（ほかの関数と共有しない）。
-//   呼ぶ人：サイト（ログイン中の本人）、pg_cron の毎晩の取り直しと毎日の取り込み（x-book-cron の合言葉）
+//   呼ぶ人：サイト（ログイン中の本人）、pg_cron の毎晩の取り直しと毎朝の取り込み（このチャンネルの定期処理）（x-book-cron の合言葉）
 //   受け取るもの（JSON）：
 //     { mode: 'status' }          Eat Out が読めるか（Notion の連携に Eat Out をつないであるか）と、最寄り駅・イベント種の選択肢
 //     { mode: 'create', item, force }  食べログのリンクから Eat Out にページを作る（行きたい・行ったのどちらも）。
 //                                 item.wish_id があって「行った」なら、その行きたい店のページを訪問記録に書き換える。
-//                                 店名・ジャンル・最寄り駅などが空のものは、毎日の取り込みがリンクを読んで埋める
+//                                 店名・ジャンル・最寄り駅などが空のものは、毎朝の取り込みがリンクを読んで埋める
 //     { mode: 'wish' }            「状態：行きたい」のページを全部取り直す（毎晩・再読み込み）
-//     { mode: 'page', id }        1ページだけ取り直す（毎日の取り込みがページを作った直後）
+//     { mode: 'page', id }        1ページだけ取り直す（毎朝の取り込みがページを作った・埋めた直後）
 //     { mode: 'visits', url }     同じ食べログのお店で、行ったことのある回数と最後に行った日
 //     { mode: 'visited', id }     「行った」にする（状態を行った、日付が空なら今日）
 // verify_jwt は false で配置し、中で本人か定時実行かを確かめる。
@@ -189,6 +189,12 @@ Deno.serve(async (req) => {
       }
       const row = toRow(page, owner)
       await db.from('shop_items').upsert(row, { onConflict: 'id' })
+      // 毎朝の取り込みが空の項目（店名・ジャンル・最寄り駅）を食べログから埋められるように、受け箱に記録を残す
+      const now = new Date().toISOString()
+      await db.from('shelf_inbox').insert({
+        user_id: owner, kind: 'shop', input: String(body.input || url).slice(0, 2000), url,
+        title_hint: it.name || null, preset: it, status: 'done', notion_page_id: row.id, processed_at: now,
+      })
       return json({ item: row })
     }
 

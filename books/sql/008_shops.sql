@@ -4,10 +4,12 @@
 -- 流れ：
 --   アプリの「追加」に食べログのリンクを貼る → shop-sync の mode 'create' がその場で Eat Out にページを作る
 --     （行きたい・行ったのどちらも。入れた項目だけ埋まる）
---   → 毎日の取り込み（メインチャンネルの定期処理）が、アプリから作った食べログのページのうち店名・ジャンル・最寄り駅が空のものを、
---     食べログを開いて埋める。Supabase のサーバーからは食べログのページが読めない（403）ため、読み取りは定期処理が受け持つ。
---   Notion につながらないとき（連携に Eat Out をつなぐ前など）だけ、shelf_inbox に1行（kind = 'shop'、status = 'pending'）入れ、
---     毎日の取り込みがページを作って status = 'done'、notion_page_id、processed_at を入れ、shop-sync の mode 'page' を呼ぶ。
+--     作ったページは shelf_inbox にも1行残す（status = 'done'、notion_page_id、filled_at は空）
+--   → 毎朝の取り込み（このチャンネルの定期処理。智也メモの取り込みとは別）が、filled_at が空の行のページを開き、
+--     店名・ジャンル・最寄り駅のうち空のものを食べログから読んで埋め、filled_at を入れる。
+--     Supabase のサーバーからは食べログのページが読めない（403）ため、読み取りは定期処理が受け持つ。
+--   Notion につながらないとき（連携に Eat Out をつなぐ前など）は、shelf_inbox に status = 'pending' で入れ、
+--     毎朝の取り込みがページを作って埋め、status = 'done'、notion_page_id、processed_at、filled_at を入れる。
 --
 -- shelf_inbox は、本以外（お店、のちに映画・欲しいものなど）の共通の受け箱。本はこれまでどおり book_inbox を使う。
 
@@ -23,7 +25,8 @@ create table public.shelf_inbox (
   error text,
   notion_page_id text,
   created_at timestamptz not null default now(),
-  processed_at timestamptz
+  processed_at timestamptz,                -- Notion にページができた時刻
+  filled_at timestamptz                    -- 毎朝の取り込みが食べログから空の項目を埋めた時刻（空なら埋める対象）
 );
 create index shelf_inbox_user_status on public.shelf_inbox (user_id, kind, status);
 alter table public.shelf_inbox enable row level security;

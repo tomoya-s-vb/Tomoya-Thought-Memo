@@ -1,8 +1,8 @@
 /* お店（行きたい店）。本体 index.html の「お店」タブと、「追加」に食べログのリンクを貼ったときの登録画面。
    正本は Notion の「Eat Out & Space Log」。行きたい店の写しは shop_items（shop-sync が書く）。
    食べログのリンクを貼ると、shop-sync がその場で Eat Out にページを作る（行きたい・行ったのどちらも）。
-   Supabase のサーバーからは食べログが読めないので、空の店名・ジャンル・最寄り駅は毎日の取り込みが食べログを開いて埋める。
-   Notion につながらないときだけ shelf_inbox（kind = 'shop'）に入れ、毎日の取り込みがページを作る。
+   Supabase のサーバーからは食べログが読めないので、空の店名・ジャンル・最寄り駅は毎朝の取り込みが食べログを開いて埋める。
+   Notion につながらないときだけ shelf_inbox（kind = 'shop'）に入れ、毎朝の取り込みがページを作る。
    BooksShops.init(ctx) で使う。ctx = { sb, call(name, body), toast(msg) } */
 (function (root) {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -88,8 +88,8 @@
         <div class="banner shop-visits" hidden></div>
         <div class="card form">
           <div class="seg shop-status"><button data-s="行きたい" class="${went ? '' : 'on'}">行きたい</button><button data-s="行った" class="${went ? 'on' : ''}">行った</button></div>
-          <label class="f">店名<input type="text" data-f="name" value="${kept.name != null ? v('name') : esc(name)}" placeholder="空のままなら、毎日の取り込みで埋まります"></label>
-          <label class="f">最寄り駅<input type="text" data-f="station" list="shop-stations" value="${v('station')}" placeholder="空のままなら、毎日の取り込みで埋まります"></label>
+          <label class="f">店名<input type="text" data-f="name" value="${kept.name != null ? v('name') : esc(name)}" placeholder="空のままなら、毎朝の取り込みで埋まります"></label>
+          <label class="f">最寄り駅<input type="text" data-f="station" list="shop-stations" value="${v('station')}" placeholder="空のままなら、毎朝の取り込みで埋まります"></label>
           <datalist id="shop-stations">${(shopOpts.station || []).map(o => `<option value="${esc(o)}">`).join('')}</datalist>
           ${went ? `
           <div class="two">
@@ -104,7 +104,7 @@
           <label class="f">食事内容<input type="text" data-f="food" value="${v('food')}"></label>
           <label class="f">店の評価<textarea data-f="review">${v('review')}</textarea></label>`
           : `<label class="f">きっかけ<textarea data-f="reason" placeholder="誰に勧められたか、何で知ったか など">${v('reason')}</textarea></label>`}
-          <div class="muted">ジャンルと、空のままの店名・最寄り駅は、毎日の取り込みが食べログから読んで埋めます。<a href="${esc(url)}" target="_blank" rel="noopener">食べログで見る</a></div>
+          <div class="muted">ジャンルと、空のままの店名・最寄り駅は、毎朝の取り込みが食べログから読んで埋めます。<a href="${esc(url)}" target="_blank" rel="noopener">食べログで見る</a></div>
           <div class="form-actions">
             <button class="ghost shop-cancel">やめる</button>
             <button class="primary shop-save">${force ? 'それでも登録' : 'Notionに登録'}</button>
@@ -141,19 +141,19 @@
       else item.reason = f.reason || null;
       btn.disabled = true; btn.textContent = '登録中…';
       try {
-        const r = await ctx.call('shop-sync', { mode: 'create', item, force });
+        const r = await ctx.call('shop-sync', { mode: 'create', item, force, input: String(text).slice(0, 2000) });
         if (r.duplicate) { force = true; draw(); el.querySelector('.shop-visits').innerHTML = `すでに行きたい店に入っています：<b>${esc(r.duplicate.name)}</b>`; el.querySelector('.shop-visits').hidden = false; return; }
         if (r.error) throw new Error(r.message || r.error);
         if (r.item) { wishes = wishes.filter(w => w.id !== r.item.id); if (!r.item.removed) wishes = [r.item, ...wishes]; saveCache(); }
         ctx.toast(status === '行った' ? 'Eat Outに訪問記録を作りました' : '行きたい店としてEat Outに登録しました');
         hooks.onCreated && hooks.onCreated(r.item);
       } catch (e) {
-        // Notion につながらないとき（連携に Eat Out をつなぐ前など）は、受け箱に入れて毎日の取り込みに作ってもらう
+        // Notion につながらないとき（連携に Eat Out をつなぐ前など）は、受け箱に入れて毎朝の取り込みに作ってもらう
         try {
           const { data, error } = await ctx.sb.from('shelf_inbox').insert({ kind: 'shop', input: String(text).slice(0, 2000), url, title_hint: item.name, preset: item }).select().single();
           if (error) throw error;
           pending = [data, ...pending]; saveCache();
-          ctx.toast('今はNotionにつながらないので、取り込み待ちに入れました。毎日の取り込みで登録されます');
+          ctx.toast('今はNotionにつながらないので、取り込み待ちに入れました。毎朝の取り込みで登録されます');
           hooks.onQueued && hooks.onQueued(data);
         } catch (e2) {
           ctx.toast('登録できませんでした：' + (e.message || e));
@@ -247,10 +247,10 @@
   }
 
   function renderPending() {
-    const rows = pending.filter(r => r.status !== 'done' || (r.notion_page_id && !wishes.some(w => w.id === r.notion_page_id)));
+    const rows = pending.filter(r => r.status !== 'done');
     const el = tabEl.querySelector('.shop-pending');
     if (!rows.length) { el.innerHTML = ''; return; }
-    const label = r => r.status === 'pending' ? '取り込み待ち（毎日の取り込みでNotionに登録します）'
+    const label = r => r.status === 'pending' ? '取り込み待ち（毎朝の取り込みでNotionに登録します）'
       : r.status === 'failed' ? '登録できませんでした' + (r.error ? '：' + r.error : '')
       : 'Notionに登録済み。もうすぐ一覧に並びます';
     el.innerHTML = `<div class="inbox card"><span class="lbl-mono">取り込み待ち　${rows.length}</span>
