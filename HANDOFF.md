@@ -13,6 +13,7 @@
 - 案4のデータベース: 適用済み（2026-12-25、migration performance_rls_and_fk_indexes）。記録は `memo/sql/003`・`budget/sql/010`・`shelf/sql/010`。
 - 案2: 済み（main に反映済み）。`common/theme.css`（色・文字・ログイン画面）と `common/app.js`（接続先・ログイン・`esc`・`toast`）。偽の Supabase で変更前後の画面を比べ、ログイン後の画面が一致することを確認。実機は未確認。
 - 案3: 済み（main に反映済み）。`memo/`・`budget/` を CSS と役割ごとの JS に分けた。文の過不足がないこと（acorn で照合）、偽の Supabase で表示と起動を確認。実機は未確認。
+- 案5: `quick-capture` はユーザーが iPhone のショートカットで使っている（**消さない**）。`quick-capture`・`claude-proxy` の中身は `memo/functions/` に写した。`shop-lookup` と移すだけの5ページは、消してよいか未確認。
 
 ---
 
