@@ -5,6 +5,7 @@
    「手で入れる」も book-write で直接作る。
    食べログのリンクを貼ったときは、お店の登録画面（books-shops.js）に切り替える。
    食べログと Amazon 以外のリンクを貼ったときは、持ち物の登録画面（books-items.js）に切り替える。Amazon で本が見つからなければ持ち物にも回せる。
+   映画.com・Filmarks・Netflix のリンクか「映画として登録」は、映画・舞台の登録画面（books-movies.js）に切り替える。
    BooksAdd.mount(要素, ctx) で使う。ctx = { sb, uid, options(prop) → [{name, grp}], items() → 写し, inbox() → 登録待ちの行,
      toast(msg), onCreated(item), onQueued(row), onOpenExisting(item)（なければ「開く」は出さない） } */
 (function (root) {
@@ -31,12 +32,13 @@
 
     el.innerHTML = `
       <div class="card">
-        <h3>本・お店・持ち物のリンク</h3>
+        <h3>本・お店・映画・持ち物のリンク</h3>
         <div class="toolbar">
           <input type="search" class="add-input" placeholder="https://amzn.asia/d/… ・978… ・食べログ・商品のリンク" enterkeyhint="go" autocomplete="off">
           <button class="primary add-fetch">取得</button>
+          <button class="ghost add-movie">映画として登録</button>
         </div>
-        <div class="muted add-hint">本のリンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。食べログのリンクなら、行きたい店か行った店としてEat Outに登録できます。ほかのお店の商品リンクなら、欲しいものか持っているものとして所有物一覧に登録できます。<button class="linklike add-manual">本を手で入れる</button>・<button class="linklike add-manual-item">持ち物を手で入れる</button></div>
+        <div class="muted add-hint">本のリンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。食べログのリンクなら、行きたい店か行った店としてEat Outに登録できます。映画・舞台は、映画.comのリンクを貼るか、題名を入れて「映画として登録」を押してください（監督・公開年・ポスターは、映画.comのリンクがあれば翌朝に入ります）。ほかのお店の商品リンクなら、欲しいものか持っているものとして所有物一覧に登録できます。<button class="linklike add-manual">本を手で入れる</button>・<button class="linklike add-manual-item">持ち物を手で入れる</button></div>
         <div class="add-msg"></div>
       </div>
       <div class="add-form"></div>`;
@@ -45,6 +47,16 @@
 
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); lookup(); } });
     $('.add-fetch').onclick = lookup;
+    $('.add-movie').onclick = () => { const v = input.value.trim(); if (v) movie(v); else { ctx.toast('題名か映画.comのリンクを入れてください'); input.focus(); } };
+
+    // 映画・舞台の登録画面（books-movies.js）
+    function movie(v) {
+      draft = null; dup = null; queuedDup = null; fromInput = v; msg('');
+      root.BooksMovies.renderAdd($('.add-form'), v, {
+        sb: ctx.sb, call, options: ctx.options, items: ctx.items, toast: ctx.toast,
+        onCancel: reset, onCreated: item => { reset(); ctx.onCreated && ctx.onCreated(item); },
+      });
+    }
     $('.add-manual').onclick = () => { draft = { kind: 'Book' }; sources = {}; fromInput = ''; renderForm(); };
 
     // 持ち物の登録画面（text が空なら手で入れる）
@@ -64,6 +76,8 @@
     async function lookup() {
       const v = input.value.trim();
       if (!v || busy) return;
+      // 映画.com などのリンクなら、映画・舞台の登録画面を出す
+      if (root.BooksMovies && root.BooksMovies.isMovieLink(v)) { movie(v); return; }
       // 食べログのリンクなら、お店の登録画面（行きたい店）を出す
       if (root.BooksShops && root.BooksShops.isShopLink(v)) {
         draft = null; dup = null; queuedDup = null; fromInput = v; msg('');

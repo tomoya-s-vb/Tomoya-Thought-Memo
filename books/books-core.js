@@ -4,10 +4,15 @@
   else root.Books = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
 
-  const KINDS = ['Book', 'Article', 'YouTube/Podcast', 'poem'];
-  const KIND_LABEL = { 'Book': '本', 'Article': '記事', 'YouTube/Podcast': '動画・音声', 'poem': '詩' };
+  const KINDS = ['Book', 'Article', 'YouTube/Podcast', 'poem', '映画', '舞台'];
+  const KIND_LABEL = { 'Book': '本', 'Article': '記事', 'YouTube/Podcast': '動画・音声', 'poem': '詩', '映画': '映画', '舞台': '舞台' };
+  // 見るもの（映画・舞台）。ステータスは「見たい」と「視聴済」を使い、項目の見出しも映画向けにする
+  const WATCH_KINDS = ['映画', '舞台'];
+  function isWatch(kind) { return WATCH_KINDS.includes(kind); }
+  const WATCH_LABEL = { title: '題名', authors: '監督・作者', published_year: '公開年', finished_on: '見た日', acquired_on: '登録日' };
+  function labelFor(kind, field, fallback) { return (isWatch(kind) && WATCH_LABEL[field]) || fallback; }
   const STATUS_GROUPS = ['未着手', '読書中', '読了'];
-  const DEFAULT_STATUS_GROUP = { '未購入': '未着手', '積読': '未着手', '読書中': '読書中', '読了扱い': '読了', '完全読破': '読了', '視聴済': '読了' };
+  const DEFAULT_STATUS_GROUP = { '未購入': '未着手', '積読': '未着手', '見たい': '未着手', '読書中': '読書中', '読了扱い': '読了', '完全読破': '読了', '視聴済': '読了' };
 
   // 写しの列の見出し（詳細・編集画面で使う）
   const FIELD_LABEL = {
@@ -36,6 +41,8 @@
   /* 検索欄の下の「読了・読書中・積読・未購入」。読了と読書中は Notion のステータスのグループ
      （読了＝読了扱い・完全読破・視聴済）、積読と未購入はその名前のステータス。どれも選んでいなければすべて（'all'）。 */
   const GROUP_TABS = [['読了', '読了'], ['読書中', '読書中'], ['積読', '積読'], ['未購入', '未購入']];
+  const WATCH_GROUP_TABS = [['読了', '見た'], ['見たい', '見たい']];
+  function groupTabsFor(kind) { return isWatch(kind) ? WATCH_GROUP_TABS : GROUP_TABS; }
   function inGroupTab(it, tab) {
     if (tab === 'all') return true;
     if (tab === '読了' || tab === '読書中') return groupOf(it) === tab;
@@ -214,7 +221,7 @@
   }
 
   return {
-    KINDS, KIND_LABEL, STATUS_GROUPS, DEFAULT_STATUS_GROUP, FIELD_LABEL, SORTS,
+    KINDS, KIND_LABEL, WATCH_KINDS, isWatch, labelFor, groupTabsFor, STATUS_GROUPS, DEFAULT_STATUS_GROUP, FIELD_LABEL, SORTS,
     isoDay, norm, groupOf, GROUP_TABS, inGroupTab, filterItems, sortItems, countByKind, countBy, monthly, yearly,
     amazonKey, canonAmazon, findDuplicate, findQueued, bestOption, diff, insertMark, fmtTime,
   };

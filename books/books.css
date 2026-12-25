@@ -247,3 +247,8 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
 .item-due.warn { color: #b7791f; }
 .item-due.bad { color: #c53030; }
 .item-state button { padding: 5px 10px; }
+
+/* 映画・舞台の登録画面（books-movies.js） */
+.mv-seen { justify-self: start; }
+.mv-seen button { padding: 7px 18px; font-size: 13px; }
+.mv-seen-fields { display: grid; gap: 10px; }
