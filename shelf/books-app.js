@@ -255,7 +255,9 @@ function coverHtml(it, withFlag) {
   const c = it.cover_path ? coverUrls[it.cover_path] : null;
   const ok = c && c.k === (it.cover_key || '') && c.exp > Date.now() / 1000 + COVER_RENEW;
   const ph = `<div class="ph"><b>${esc(it.title || '（無題）')}</b><span>${esc(it.authors)}</span></div>`;
-  const img = it.cover_path
+  const thumb = it.cover_path ? '' : B.videoThumb(it.url);
+  const img = thumb ? `<img class="wide" src="${esc(thumb)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">`
+    : it.cover_path
     ? `<img data-path="${esc(it.cover_path)}" data-k="${esc(it.cover_key || '')}" ${ok ? `src="${esc(c.u)}"` : ''} alt="" loading="lazy" decoding="async" onerror="this.remove()">`
     : '';
   const flag = withFlag && it.needs_check ? `<span class="flag" title="要確認">!</span>` : '';
