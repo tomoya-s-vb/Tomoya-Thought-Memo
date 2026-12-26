@@ -31,13 +31,13 @@
 
     el.innerHTML = `
       <div class="card">
-        <h3>本・お店・映画・持ち物のリンク</h3>
+        <h3>本・動画・お店・映画・持ち物のリンク</h3>
         <div class="toolbar">
-          <input type="search" class="add-input" placeholder="https://amzn.asia/d/… ・978… ・食べログ・商品のリンク" enterkeyhint="go" autocomplete="off">
+          <input type="search" class="add-input" placeholder="https://amzn.asia/d/… ・978… ・YouTube・食べログ・商品のリンク" enterkeyhint="go" autocomplete="off">
           <button class="primary add-fetch">取得</button>
           <button class="ghost add-movie">映画として登録</button>
         </div>
-        <div class="muted add-hint">本のリンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。食べログのリンクなら、行きたい店か行った店としてEat Outに登録できます。映画・舞台は、映画.comのリンクを貼るか、題名を入れて「映画として登録」を押してください（監督・公開年・ポスターは、映画.comのリンクがあれば翌朝に入ります）。ほかのお店の商品リンクなら、欲しいものか持っているものとして所有物一覧に登録できます。<button class="linklike add-manual">本を手で入れる</button>・<button class="linklike add-manual-item">持ち物を手で入れる</button></div>
+        <div class="muted add-hint">本のリンクを貼って「取得」を押すと、分かる範囲で書名・著者・表紙を出します。「登録」でそのままNotionにページができます。YouTube・Spotify・Apple Podcast のリンクなら、題名とサムネイルを取って「動画・音声」に登録できます。食べログのリンクなら、行きたい店か行った店としてEat Outに登録できます。映画・舞台は、映画.comのリンクを貼るか、題名を入れて「映画として登録」を押してください（監督・公開年・ポスターは、映画.comのリンクがあれば翌朝に入ります）。ほかのお店の商品リンクなら、欲しいものか持っているものとして所有物一覧に登録できます。<button class="linklike add-manual">本を手で入れる</button>・<button class="linklike add-manual-item">持ち物を手で入れる</button></div>
         <div class="add-msg"></div>
       </div>
       <div class="add-form"></div>`;
@@ -72,6 +72,25 @@
     el.addEventListener('click', e => { if (e.target.closest('.add-as-item')) { e.preventDefault(); showItem(fromInput); } if (e.target.closest('.add-manual-item')) { e.preventDefault(); showItem(''); } });
     function msg(html, cls) { $('.add-msg').innerHTML = html ? `<div class="banner ${cls || ''}" style="margin:10px 0 0">${html}</div>` : ''; }
 
+    async function lookupMedia(v) {
+      const url = B.mediaLink(v);
+      busy = true; $('.add-fetch').disabled = true; $('.add-fetch').textContent = '取得中…'; msg('');
+      fromInput = v;
+      try {
+        const data = await call(ctx.sb, 'media-lookup', { input: url });
+        if (data.error) throw new Error(data.message || data.error);
+        draft = { kind: 'YouTube/Podcast', ...data.draft };
+        sources = {};
+        msg('');
+      } catch (e) {
+        draft = { kind: 'YouTube/Podcast', url }; sources = {};
+        msg('題名とサムネイルを取れませんでした。題名を入れて「登録」してください。<br><span class="muted">' + esc(e.message || e) + '</span>', 'bad');
+      } finally {
+        busy = false; $('.add-fetch').disabled = false; $('.add-fetch').textContent = '取得';
+      }
+      renderForm();
+    }
+
     async function lookup() {
       const v = input.value.trim();
       if (!v || busy) return;
@@ -83,6 +102,8 @@
         root.BooksShops.renderAdd($('.add-form'), v, { onCancel: reset, onQueued: row => { reset(); ctx.onShopQueued && ctx.onShopQueued(row); }, onCreated: item => { reset(); ctx.onShopQueued && ctx.onShopQueued(item); } });
         return;
       }
+      // YouTube・Spotify・Apple Podcast のリンクなら、題名とサムネイルを取って「動画・音声」の下書きにする
+      if (B.mediaLink(v)) { await lookupMedia(v); return; }
       // 食べログと Amazon 以外のリンクなら、持ち物の登録画面（欲しい・持っている）を出す
       if (root.BooksItems && root.BooksItems.isItemLink(v)) { showItem(v); return; }
       busy = true; $('.add-fetch').disabled = true; $('.add-fetch').textContent = '取得中…'; msg('');
@@ -127,17 +148,18 @@
       const statuses = opts('status');
       const status = last.status && statuses.includes(last.status) ? last.status : (statuses.includes('積読') ? '積読' : statuses[0]);
       tags = [];
-      dup = B.findDuplicate(ctx.items(), draft);
+      const media = !!B.mediaLink(draft.url);
+      dup = B.findDuplicate(ctx.items(), draft) || (media ? ctx.items().find(i => !i.removed && i.url === draft.url) : null) || null;
       queuedDup = B.findQueued(ctx.inbox ? ctx.inbox() : [], draft, fromInput);
       // 書名まで読み取れたらその場で登録する。読み取れなかったリンクだけ、登録待ち（毎朝の処理）に回せる
-      const queue = !!fromInput && !draft.title;
+      const queue = !!fromInput && !draft.title && !media;   // 登録待ちは Amazon の本だけ
       $('.add-form').innerHTML = `
         ${dup ? `<div class="banner">すでに本棚にあります：<b>${esc(dup.title)}</b>
           <div class="btn-row">${ctx.onOpenExisting ? '<button class="ghost sm add-open">その本を開く</button>' : ''}</div></div>` : ''}
         ${queuedDup ? `<div class="banner">すでに登録待ちに入っています：<b>${esc(queuedDup.title_hint || queuedDup.url || queuedDup.input)}</b></div>` : ''}
         <div class="card form">
           <div class="add-draft-top">
-            <div class="cover">${draft.cover_url ? `<img src="${esc(draft.cover_url)}" alt="" referrerpolicy="no-referrer">` : `<div class="ph"><b>${esc(draft.title || '表紙なし')}</b><span></span></div>`}</div>
+            <div class="cover">${draft.cover_url ? `<img ${media ? 'class="wide" ' : ''}src="${esc(draft.cover_url)}" alt="" referrerpolicy="no-referrer">` : `<div class="ph"><b>${esc(draft.title || '表紙なし')}</b><span></span></div>`}</div>
             <div style="flex:1;min-width:0;display:grid;gap:10px">
               <label class="f">書名${src('title')}<input type="text" data-f="title" value="${esc(draft.title)}"></label>
               <label class="f">著者・作者${src('authors')}<input type="text" data-f="authors" value="${esc(draft.authors)}" placeholder="著者, 著者(訳者)"></label>
@@ -168,7 +190,7 @@
             <div class="chips tag-chips"></div></div>
           <label class="f">購入・保存の理由・一言感想<textarea data-f="comment"></textarea></label>
           ${queue ? '<div class="muted">書名を読み取れなかったので、書名を入れて「登録」するか、「登録待ちに入れる」で明日の朝の処理にAmazonから読み取ってもらえます。</div>'
-            : fromInput && !draft.cover_url ? '<div class="muted">表紙が取れなかったので、要確認（表紙なし）を付けて登録します。翌朝の処理が表紙を埋めます。</div>' : ''}
+            : fromInput && !draft.cover_url && !media ? '<div class="muted">表紙が取れなかったので、要確認（表紙なし）を付けて登録します。翌朝の処理が表紙を埋めます。</div>' : ''}
           <div class="form-actions">
             <button class="ghost add-clear">やめる</button>
             ${queue ? `<button class="ghost add-queue">${dup || queuedDup ? 'それでも登録待ちに入れる' : '登録待ちに入れる'}</button>` : ''}
@@ -256,15 +278,26 @@
         comment: v.comment, tags,
       };
       // 貼ったリンクから表紙が取れなかった本は、要確認（表紙なし）を付けて登録する。翌朝の定時処理が表紙を埋める
-      if (fromInput && !draft.cover_url) { item.needs_check = true; item.needs_check_reason = '表紙なし'; }
+      const media = !!B.mediaLink(item.url);
+      if (fromInput && !draft.cover_url && !media) { item.needs_check = true; item.needs_check_reason = '表紙なし'; }
       try {
-        const data = await call(ctx.sb, 'book-write', { op: 'create', item, cover_url: draft.cover_url || null, force: !!dup });
+        // 動画・音声のサムネイルは、ページを作ったあとに media-lookup が Notion の表紙に入れる
+        const data = await call(ctx.sb, 'book-write', { op: 'create', item, cover_url: media ? null : draft.cover_url || null, force: !!dup });
         if (data.duplicate) { dup = data.duplicate; renderForm(); ctx.toast('すでに本棚にあります'); return; }
         if (data.error) throw new Error(data.message || data.error);
         remember(v);
-        ctx.toast('Notionに登録しました' + ((data.notes || []).length ? '（' + data.notes.join('、') + '）' : ''));
+        let note = (data.notes || []).join('、');
+        if (media) {
+          btn.textContent = 'サムネイルを保存中…';
+          try {
+            const c = await call(ctx.sb, 'media-lookup', { mode: 'cover', id: data.item.id });
+            if (c.error || c.result === 'no_image') note = 'サムネイルは保存できませんでした';
+          } catch (e) { note = 'サムネイルは保存できませんでした'; }
+        }
+        ctx.toast('Notionに登録しました' + (note ? '（' + note + '）' : ''));
         reset();
         ctx.onCreated && ctx.onCreated(data.item);
+        if (media && ctx.refresh) ctx.refresh(data.item.id);
       } catch (e) {
         ctx.toast('登録できませんでした：' + (e.message || e));
       } finally {

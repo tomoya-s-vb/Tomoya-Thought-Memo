@@ -96,6 +96,18 @@
     });
   }
 
+  // YouTube の動画のリンクなら、サムネイル画像の URL（表紙がないときに出す）。再生リストだけのリンクは作れないので ''
+  function videoThumb(url) {
+    const m = String(url || '').match(/^https?:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})(?![\w-])/);
+    return m ? `https://i.ytimg.com/vi/${m[1]}/mqdefault.jpg` : '';
+  }
+
+  // 共有された文の中の、動画・音声のリンク（YouTube・Spotify・Apple Podcast）。なければ ''
+  function mediaLink(text) {
+    const m = String(text || '').match(/https?:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be|open\.spotify\.com|podcasts\.apple\.com)\/[^\s<>"']+/);
+    return m ? m[0] : '';
+  }
+
   // 種別ごとの冊数（タブに出す）
   function countByKind(items) {
     const out = {};
@@ -222,7 +234,7 @@
 
   return {
     KINDS, KIND_LABEL, WATCH_KINDS, isWatch, labelFor, groupTabsFor, STATUS_GROUPS, DEFAULT_STATUS_GROUP, FIELD_LABEL, SORTS,
-    isoDay, norm, groupOf, GROUP_TABS, inGroupTab, filterItems, sortItems, countByKind, countBy, monthly, yearly,
+    isoDay, norm, groupOf, GROUP_TABS, inGroupTab, filterItems, sortItems, countByKind, videoThumb, mediaLink, countBy, monthly, yearly,
     amazonKey, canonAmazon, findDuplicate, findQueued, bestOption, diff, insertMark, fmtTime,
   };
 });
