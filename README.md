@@ -8,7 +8,7 @@
 | Tomoya Memo（memo/） | メモ。フォルダ・タグ・添付・ゴミ箱。日記の下書きもここに書く | [memo/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/memo/) | [memo/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/memo/quick.html) |
 | Tomoya Budget（budget/） | 家計簿。明細の取り込み・分類・集計・グラフ、給与明細とインフラ | [budget/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/budget/) | [budget/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/budget/quick.html)（本体の左上「＋ クイック入力」から開く） |
 | Tomoya Study（study/） | 毎日の学習の記録 | [study/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/study/) | [study/quick.html](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/study/quick.html) |
-| Tomoya Shelf（shelf/） | 本棚。Notion のインプットリストを表紙で並べる。お店・映画・持ち物のタブもある。追加・編集・読書メモ・集計（前の books/ を開いても shelf/ に移る） | [shelf/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/shelf/) | 本体の「追加」タブ（Amazon のリンクか ISBN を貼る） |
+| Tomoya Shelf（shelf/） | 本棚。Notion のインプットリストを表紙で並べる。タブは本棚（本だけ）・メディア（本以外）・食事処・持ち物。追加・編集・読書メモ・集計（前の books/ を開いても shelf/ に移る） | [shelf/](https://tomoya-s-vb.github.io/Tomoya-Thought-Memo/shelf/) | 本体の「追加」タブ（Amazon のリンクか ISBN を貼る） |
 
 いちばん上の `index.html` は、前の URL（memo がいちばん上にあったころ）から来た人を `memo/` に移すためのページです。
 
@@ -66,7 +66,7 @@ shelf/
   books-app.js           本体の画面の処理
   books-add.js           追加タブ
   books-notes.js         読書メモ（自動保存して Notion の🌟内容メモに反映）
-  books-shops.js         お店タブ（行きたい店）と、追加に食べログのリンクを貼ったときの登録画面
+  books-shops.js         食事処タブ（行きたい店）と、追加に食べログのリンクを貼ったときの登録画面
   books-items.js         持ち物タブ（欲しい・持っている・手放した）
   books-movies.js        映画・舞台の登録画面
   manifest.json, icon-*  ホーム画面用のアイコンと設定
