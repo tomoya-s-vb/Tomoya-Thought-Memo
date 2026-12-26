@@ -93,7 +93,12 @@ h3 { font-size: 13px; font-weight: 500; margin: 0 0 10px; color: var(--text2); }
 .book { background: none; border: none; text-align: left; display: flex; flex-direction: column; gap: 5px; min-width: 0; color: var(--text); }
 .cover { position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: 4px; overflow: hidden; background: var(--soft); box-shadow: 0 1px 2px rgba(0,0,0,.12), 0 2px 8px rgba(0,0,0,.06); }
 .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; } /* 文字の仮表紙（.ph）より上に重ねる */
-.cover img.wide { object-fit: contain; background: var(--soft); } /* 横長の動画サムネイルは切らずに全体を出す */
+.cover img.wide, .cover.media img, .shelf.wide .cover img { object-fit: contain; background: var(--soft); } /* 横長のサムネイルは切らずに全体を出す */
+/* メディアの一覧：横長の枠を2列（広い画面ではもっと並べる） */
+.shelf.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 700px) { .shelf.wide { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); } }
+.shelf.wide .cover { aspect-ratio: 16 / 9; }
+.shelf.wide .cover .ph b { -webkit-line-clamp: 3; }
 .cover .ph { position: absolute; inset: 0; padding: 10px 8px; display: flex; flex-direction: column; justify-content: space-between; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; }
 .cover .ph b { font-size: 12px; line-height: 1.45; font-weight: 700; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; }
 .cover .ph span { font-size: 10.5px; color: var(--text2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

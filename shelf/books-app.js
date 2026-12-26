@@ -75,6 +75,7 @@ async function enterApp(user) {
     },
     onQueued: row => { inbox = [row, ...inbox]; renderInbox(); },
     onOpenExisting: item => openDetail(item.id),
+    refresh: id => refreshOne(id),
     onShopQueued: () => showView('shops'),
     onItemDone: () => showView('items'),
   });
@@ -261,7 +262,8 @@ function coverHtml(it, withFlag) {
     ? `<img data-path="${esc(it.cover_path)}" data-k="${esc(it.cover_key || '')}" ${ok ? `src="${esc(c.u)}"` : ''} alt="" loading="lazy" decoding="async" onerror="this.remove()">`
     : '';
   const flag = withFlag && it.needs_check ? `<span class="flag" title="要確認">!</span>` : '';
-  return `<div class="cover">${ph}${img}${flag}</div>`;
+  const wide = it.kind === 'YouTube/Podcast' ? ' media' : '';   // 横長の画像は切らずに全体を出す
+  return `<div class="cover${wide}">${ph}${img}${flag}</div>`;
 }
 
 // 表示した分の表紙の一時URLを、まとめて発行する
@@ -369,7 +371,9 @@ function renderShelf() {
       <span style="min-width:0"><div class="t">${esc(it.title || '（取り込み待ち）')}</div><div class="a">${esc([it.authors, it.publisher, it.published_year].filter(Boolean).join(' ・ '))}</div>
       <div class="a"><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${groupColor(B.groupOf(it))};margin-right:5px"></span>${esc(it.status || '')}${it.acquired_on ? ' ・ ' + esc(it.acquired_on) : ''}</div></span></button>`).join('')}</div>`;
   } else {
-    area.innerHTML = `<div class="shelf">${list.slice(0, shown).map(book).join('')}</div>`;
+    // メディアは横長のサムネイルが多いので、大きめの2列にする（映画・舞台だけを見るときは縦長のまま）
+    const wideGrid = listView === 'media' && !B.isWatch(prefs.mediaKind);
+    area.innerHTML = `<div class="shelf${wideGrid ? ' wide' : ''}">${list.slice(0, shown).map(book).join('')}</div>`;
   }
   if (list.length > shown) area.insertAdjacentHTML('beforeend', `<button class="ghost more" id="more-btn">もっと見る（残り${list.length - shown}件）</button>`);
   signCovers();
