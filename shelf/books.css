@@ -12,12 +12,16 @@ a { color: inherit; }
 /* 全体 */
 #app { display: none; }
 #app.show { display: block; }
-header { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; padding: 0 14px; padding-top: env(safe-area-inset-top); height: calc(50px + env(safe-area-inset-top)); }
+header { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 14px; padding-top: calc(8px + env(safe-area-inset-top)); }
 header h1 { font-size: 15px; font-weight: 500; white-space: nowrap; }
-nav { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-nav::-webkit-scrollbar { display: none; }
-nav button { background: none; border: none; padding: 7px 10px; border-radius: 6px; color: var(--text2); white-space: nowrap; flex: none; font-size: 13px; }
+.head-actions { display: flex; gap: 6px; margin-left: auto; }
+.add-btn { padding: 0 12px; height: 32px; font-size: 13px; white-space: nowrap; }
+/* スマホではタブを2段目に横いっぱいで並べる */
+nav { display: flex; gap: 2px; order: 3; width: 100%; }
+nav button { background: none; border: none; padding: 7px 4px; border-radius: 6px; color: var(--text2); white-space: nowrap; flex: 1; font-size: 13px; }
 nav button.active { background: var(--text); color: var(--bg); }
+@media (min-width: 700px) { nav { order: 0; width: auto; } nav button { flex: none; padding: 7px 14px; } }
+.icon-btn.active { background: var(--text); color: var(--bg); border-color: var(--text); }
 .icon-btn { background: none; border: 1px solid var(--border); border-radius: 6px; width: 34px; height: 32px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--text2); }
 .icon-btn.spin svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

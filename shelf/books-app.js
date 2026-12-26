@@ -15,7 +15,7 @@ const ITEM_COLS = 'id,kind,title,authors,isbn,publisher,published_year,url,statu
 let uid = null;
 let items = [], byId = new Map(), options = [];
 let syncInfo = { notion_connected: null, state: null };
-const prefs = Object.assign({ kind: 'Book', group: 'all', sort: 'acquired_desc', layout: 'grid', statsKind: 'Book' }, readJSON(PREF_KEY, {}));
+const prefs = Object.assign({ mediaKind: '', group: 'all', sort: 'acquired_desc', layout: 'grid', statsKind: 'Book' }, readJSON(PREF_KEY, {}));
 if (prefs.layout !== 'list') prefs.layout = 'grid';
 prefs.group = 'all';   // 開いたときは、ステータスのタブを選ばない（すべての本）   // 以前の「段」の並べ方は廃止したので表紙の並びに戻す
 const PIN_KEY = 'booksPins';          // ピン留め（上の段に出す読書中の本）。正は Supabase の book_pins、端末にも控え
@@ -66,7 +66,13 @@ async function enterApp(user) {
   else $('shelf-area').innerHTML = '<div class="empty">読み込み中…</div>';
   addUI = window.BooksAdd.mount($('add-root'), {
     sb, options: prop => opts(prop), items: () => items, inbox: () => inbox, toast,
-    onCreated: item => { upsertLocal(item); if (item.kind && item.kind !== prefs.kind) { prefs.kind = item.kind; savePrefs(); } renderAll(); showView('shelf'); openDetail(item.id); },
+    onCreated: item => {
+      upsertLocal(item);
+      const book = (item.kind || 'Book') === 'Book';
+      showView(book ? 'shelf' : 'media');
+      if (!book) { prefs.mediaKind = item.kind; savePrefs(); renderShelf(); }
+      openDetail(item.id);
+    },
     onQueued: row => { inbox = [row, ...inbox]; renderInbox(); },
     onOpenExisting: item => openDetail(item.id),
     onShopQueued: () => showView('shops'),
@@ -210,22 +216,37 @@ function renderBanner() {
 
 /* ── 画面の切り替え ── */
 let currentView = 'shelf';
+let listView = 'shelf';   // 最後に開いた一覧（本棚かメディア）
+const isList = v => v === 'shelf' || v === 'media';
+const isBook = it => (it.kind || 'Book') === 'Book';
+/* いまの一覧に出すもの */
+function inList(it) {
+  if (listView === 'shelf') return isBook(it);
+  return !isBook(it) && (!prefs.mediaKind || it.kind === prefs.mediaKind);
+}
+function resetFilters() {
+  Object.assign(filt, { status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '', nature: '', needsCheck: false });
+  prefs.group = 'all'; shown = 90;
+}
 function showView(v) {
+  // 本棚（本だけ）とメディア（本以外）は同じ画面を使う。行き来するときは絞り込みを外す
+  if (isList(v) && isList(currentView) && v !== currentView) resetFilters();
+  if (isList(v)) listView = v;
   currentView = v;
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
-  document.querySelectorAll('section.view').forEach(s => s.classList.toggle('show', s.id === 'view-' + v));
+  document.querySelectorAll('header [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  document.querySelectorAll('section.view').forEach(s => s.classList.toggle('show', s.id === 'view-' + (isList(v) ? 'shelf' : v)));
   if (v === 'stats') renderStats();
   if (v === 'settings') renderSettings();
-  if (v === 'shelf') renderShelf();
+  if (isList(v)) renderShelf();
   if (v === 'add') renderInbox();
   if (v === 'shops') window.BooksShops.show();
   if (v === 'items') window.BooksItems.show();
   window.scrollTo(0, 0);
 }
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => showView(b.dataset.view));
+document.querySelectorAll('header [data-view]').forEach(b => b.onclick = () => showView(b.dataset.view));
 
 function renderAll() {
-  if (currentView === 'shelf') renderShelf();
+  if (isList(currentView)) renderShelf();
   else if (currentView === 'stats') renderStats();
 }
 
@@ -290,7 +311,7 @@ function fillSelect(el, label, list, value) {
 function domainName(id) { const o = options.find(x => x.prop === 'domain' && x.ref_id === id); return o ? o.name : ''; }
 function domainNames(it) { return (it.domain_ids || []).map(domainName).filter(Boolean); }
 function renderFilters() {
-  const inKind = items.filter(i => (i.kind || 'Book') === prefs.kind);
+  const inKind = items.filter(inList);
   const used = f => [...new Set(inKind.flatMap(i => Array.isArray(i[f]) ? i[f] : [i[f]]).filter(Boolean))];
   const order = (prop, f) => { const u = new Set(used(f)); return optNames(prop).filter(n => u.has(n)).concat(used(f).filter(n => !optNames(prop).includes(n))); };
   const usedDomains = new Set(inKind.flatMap(i => i.domain_ids || []));
@@ -311,23 +332,28 @@ function renderFilters() {
 function renderShelf() {
   // 読書中の列
   // 上の段：読書中の本のうち、ピン留めしたものだけ
-  const reading = items.filter(i => pins.has(i.id) && B.groupOf(i) === '読書中');
+  const reading = items.filter(i => pins.has(i.id) && B.groupOf(i) === '読書中' && isBook(i) === (listView === 'shelf'));
   $('reading').hidden = !reading.length;
   $('reading-row').innerHTML = reading.sort((a, b) => (b.notion_edited_at || '').localeCompare(a.notion_edited_at || ''))
     .map(it => `<button class="book" data-notes="${esc(it.id)}">${coverHtml(it)}<span class="t">${esc(it.title)}</span></button>`).join('');
-  // 種別のタブ
+  // 種別のタブ（メディアだけ。「すべて」と本以外の種別）
   const counts = B.countByKind(items);
-  const kinds = [...B.KINDS, ...Object.keys(counts).filter(k => !B.KINDS.includes(k))];
-  $('kind-tabs').innerHTML = kinds.map(k => `<button data-kind="${esc(k)}" class="${k === prefs.kind ? 'on' : ''}">${esc(B.KIND_LABEL[k] || k)}<span class="n">${counts[k] || 0}</span></button>`).join('');
+  const kinds = [...B.KINDS, ...Object.keys(counts).filter(k => !B.KINDS.includes(k))].filter(k => k !== 'Book');
+  const allMedia = kinds.reduce((n, k) => n + (counts[k] || 0), 0);
+  $('kind-tabs').hidden = listView === 'shelf';
+  $('kind-tabs').innerHTML = ['', ...kinds].map(k => `<button data-kind="${esc(k)}" class="${k === prefs.mediaKind ? 'on' : ''}">${k ? esc(B.KIND_LABEL[k] || k) : 'すべて'}<span class="n">${k ? counts[k] || 0 : allMedia}</span></button>`).join('');
+  $('q').placeholder = listView === 'shelf' ? '書名・著者・本文・読書メモで検索' : '題名・作者・本文・メモで検索';
   renderFilters();
   document.querySelectorAll('#layout-seg button').forEach(b => b.classList.toggle('on', b.dataset.l === prefs.layout));
 
   // 読了・読書中・積読・未購入（件数は今の種別の中で）。どれも選んでいなければすべて
-  const inKindAll = items.filter(i => (i.kind || 'Book') === prefs.kind);
-  const gtabs = B.groupTabsFor(prefs.kind);   // 映画・舞台は「見た・見たい」
+  const inKindAll = items.filter(inList);
+  // 読了などの区切りは種別ごとに違うので、メディアの「すべて」では出さない
+  const kind = listView === 'shelf' ? 'Book' : prefs.mediaKind;
+  const gtabs = kind ? B.groupTabsFor(kind) : [];   // 映画・舞台は「見た・見たい」
   if (prefs.group !== 'all' && !gtabs.some(([k]) => k === prefs.group)) prefs.group = 'all';
   $('group-tabs').innerHTML = gtabs.map(([k, label]) => `<button data-group="${esc(k)}" class="${k === prefs.group ? 'on' : ''}">${esc(label)}<span class="n">${inKindAll.filter(i => B.inGroupTab(i, k)).length}</span></button>`).join('');
-  const list = B.sortItems(B.filterItems(items, { ...filt, kind: prefs.kind, group: prefs.group }), prefs.sort);
+  const list = B.sortItems(B.filterItems(inKindAll, { ...filt, group: prefs.group }), prefs.sort);
   $('count').textContent = `${list.length}件` + (filt.q && filt.textIds && filt.textIds.size ? '（本文・読書メモの中も探しました）' : '');
   const area = $('shelf-area');
   if (!items.length) {
@@ -355,8 +381,7 @@ $('group-tabs').onclick = e => {
 };
 $('kind-tabs').onclick = e => {
   const b = e.target.closest('[data-kind]'); if (!b) return;
-  prefs.kind = b.dataset.kind; savePrefs(); shown = 90;
-  Object.assign(filt, { status: '', storage: '', publisher: '', tag: '', budget: '', domain: '', referrer: '', nature: '' });
+  prefs.mediaKind = b.dataset.kind; resetFilters(); savePrefs();
   renderShelf();
 };
 let qT;
